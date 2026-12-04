@@ -1,0 +1,280 @@
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const cookieParser = require('cookie-parser');
+const { v4: uuidv4 } = require('uuid');
+const fs = require('fs');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: "*" } });
+
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = 'whatsapp-secret-key-2024-change-me';
+const ADMIN_USER = 'admin';
+const ADMIN_PASS = 'Admin@Secret2024!';
+
+const DATA = path.join(__dirname, 'data');
+if (!fs.existsSync(DATA)) fs.mkdirSync(DATA);
+
+const UFILE = path.join(DATA, 'users.json');
+const MFILE = path.join(DATA, 'messages.json');
+const SFILE = path.join(DATA, 'settings.json');
+
+function load(f, d) {
+  try { if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8')); } catch(e){}
+  return d;
+}
+function save(f, d) { fs.writeFileSync(f, JSON.stringify(d, null, 2)); }
+
+let users = load(UFILE, {});
+let messages = load(MFILE, []);
+let settings = load(SFILE, {
+  appName: 'WhatsApp',
+  maxMessageLength: 2000,
+  allowRegistration: true,
+  maintenanceMode: false
+});
+
+async function ensureAdmin() {
+  if (!users[ADMIN_USER]) {
+    users[ADMIN_USER] = {
+      username: ADMIN_USER,
+      password: await bcrypt.hash(ADMIN_PASS, 10),
+      isAdmin: true,
+      displayName: 'Admin',
+      status: 'online',
+      createdAt: new Date().toISOString(),
+      lastSeen: new Date().toISOString(),
+      banned: false
+    };
+    save(UFILE, users);
+  }
+}
+
+app.use(express.json());
+app.use(cookieParser());
+app.use(express.static(__dirname));
+
+function auth(req, res, next) {
+  const token = req.cookies.token || req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+  try { req.user = jwt.verify(token, JWT_SECRET); next(); }
+  catch { return res.status(401).json({ error: 'Invalid token' }); }
+}
+function admin(req, res, next) {
+  if (!req.user?.isAdmin) return res.status(403).json({ error: 'Admin only' });
+  next();
+}
+
+// ===== AUTH =====
+app.post('/api/register', async (req, res) => {
+  if (!settings.allowRegistration) return res.status(403).json({ error: 'Registration disabled' });
+  const { username, password, displayName } = req.body;
+  if (!username || !password) return res.status(400).json({ error: 'Username & password required' });
+  if (username.length < 3) return res.status(400).json({ error: 'Username too short' });
+  if (password.length < 6) return res.status(400).json({ error: 'Password min 6 chars' });
+  const key = username.toLowerCase().trim();
+  if (users[key]) return res.status(400).json({ error: 'Username already taken' });
+  if (key === ADMIN_USER) return res.status(400).json({ error: 'Not allowed' });
+
+  users[key] = {
+    username: key,
+    password: await bcrypt.hash(password, 10),
+    isAdmin: false,
+    displayName: (displayName || username).trim(),
+    status: 'offline',
+    createdAt: new Date().toISOString(),
+    lastSeen: new Date().toISOString(),
+    banned: false
+  };
+  save(UFILE, users);
+  res.json({ success: true });
+});
+
+app.post('/api/login', async (req, res) => {
+  const key = (req.body.username || '').toLowerCase().trim();
+  const user = users[key];
+  if (!user) return res.status(401).json({ error: 'Invalid username or password' });
+  if (user.banned) return res.status(403).json({ error: 'Account banned' });
+  if (!(await bcrypt.compare(req.body.password || '', user.password))) {
+    return res.status(401).json({ error: 'Invalid username or password' });
+  }
+  user.status = 'online';
+  user.lastSeen = new Date().toISOString();
+  save(UFILE, users);
+
+  const token = jwt.sign(
+    { username: user.username, isAdmin: user.isAdmin, displayName: user.displayName },
+    JWT_SECRET, { expiresIn: '7d' }
+  );
+  res.cookie('token', token, { httpOnly: true, maxAge: 7*864e5, sameSite: 'lax' });
+  res.json({
+    success: true,
+    token,
+    user: { username: user.username, displayName: user.displayName, isAdmin: user.isAdmin }
+  });
+});
+
+app.post('/api/logout', (req, res) => {
+  res.clearCookie('token');
+  res.json({ success: true });
+});
+
+app.get('/api/me', auth, (req, res) => {
+  const u = users[req.user.username];
+  if (!u || u.banned) return res.status(401).json({ error: 'Unauthorized' });
+  res.json({ username: u.username, displayName: u.displayName, isAdmin: u.isAdmin, status: u.status });
+});
+
+// ===== CHAT =====
+app.get('/api/users', auth, (req, res) => {
+  res.json(Object.values(users)
+    .filter(u => !u.banned && u.username !== req.user.username)
+    .map(u => ({
+      username: u.username,
+      displayName: u.displayName,
+      status: u.status,
+      isAdmin: u.isAdmin,
+      lastSeen: u.lastSeen
+    })));
+});
+
+app.get('/api/messages', auth, (req, res) => {
+  const me = req.user.username;
+  res.json(messages
+    .filter(m => m.to === 'all' || m.to === me || m.from === me)
+    .slice(-200));
+});
+
+// ===== ADMIN =====
+app.get('/api/admin/users', auth, admin, (req, res) => {
+  res.json(Object.values(users).map(u => ({
+    username: u.username, displayName: u.displayName, isAdmin: u.isAdmin,
+    status: u.status, createdAt: u.createdAt, lastSeen: u.lastSeen, banned: u.banned
+  })));
+});
+
+app.post('/api/admin/ban', auth, admin, (req, res) => {
+  const { username, ban } = req.body;
+  if (username === ADMIN_USER) return res.status(400).json({ error: 'Cannot ban admin' });
+  if (!users[username]) return res.status(404).json({ error: 'User not found' });
+  users[username].banned = !!ban;
+  save(UFILE, users);
+  io.to(username).emit('force_disconnect', { reason: ban ? 'You were banned by admin' : 'Unbanned' });
+  res.json({ success: true });
+});
+
+app.delete('/api/admin/user/:u', auth, admin, (req, res) => {
+  const u = req.params.u;
+  if (u === ADMIN_USER) return res.status(400).json({ error: 'Cannot delete admin' });
+  if (!users[u]) return res.status(404).json({ error: 'Not found' });
+  delete users[u];
+  messages = messages.filter(m => m.from !== u && m.to !== u);
+  save(UFILE, users);
+  save(MFILE, messages);
+  res.json({ success: true });
+});
+
+app.get('/api/admin/settings', auth, admin, (req, res) => res.json(settings));
+app.post('/api/admin/settings', auth, admin, (req, res) => {
+  Object.assign(settings, req.body);
+  save(SFILE, settings);
+  io.emit('settings_updated', settings);
+  res.json({ success: true });
+});
+
+app.get('/api/admin/messages', auth, admin, (req, res) => res.json(messages.slice(-300)));
+app.delete('/api/admin/messages', auth, admin, (req, res) => {
+  messages = [];
+  save(MFILE, messages);
+  io.emit('messages_cleared');
+  res.json({ success: true });
+});
+
+// ===== SOCKET =====
+io.use((socket, next) => {
+  try {
+    socket.user = jwt.verify(socket.handshake.auth.token, JWT_SECRET);
+    next();
+  } catch { next(new Error('Auth failed')); }
+});
+
+io.on('connection', (socket) => {
+  const uname = socket.user.username;
+  const user = users[uname];
+  if (!user || user.banned) {
+    socket.emit('force_disconnect', { reason: 'Banned or invalid' });
+    return socket.disconnect(true);
+  }
+
+  socket.join(uname);
+  user.status = 'online';
+  user.lastSeen = new Date().toISOString();
+  save(UFILE, users);
+  socket.broadcast.emit('user_status', { username: uname, status: 'online', displayName: user.displayName });
+
+  socket.on('send_message', (data) => {
+    if (settings.maintenanceMode && !user.isAdmin) {
+      return socket.emit('error_msg', { error: 'Maintenance mode active' });
+    }
+    const content = (data.content || '').trim();
+    if (!content || content.length > settings.maxMessageLength) return;
+
+    const msg = {
+      id: uuidv4(),
+      from: uname,
+      fromDisplay: user.displayName,
+      to: data.to || 'all',
+      content,
+      timestamp: new Date().toISOString()
+    };
+    messages.push(msg);
+    if (messages.length > 600) messages = messages.slice(-600);
+    save(MFILE, messages);
+
+    if (msg.to !== 'all') {
+      io.to(msg.to).emit('new_message', msg);
+      socket.emit('new_message', msg);
+    } else {
+      io.emit('new_message', msg);
+    }
+  });
+
+  socket.on('typing', (d) => {
+    const payload = { from: uname, displayName: user.displayName };
+    if (d.to && d.to !== 'all') socket.to(d.to).emit('user_typing', payload);
+    else socket.broadcast.emit('user_typing', payload);
+  });
+
+  socket.on('stop_typing', (d) => {
+    if (d.to && d.to !== 'all') socket.to(d.to).emit('user_stop_typing', { from: uname });
+    else socket.broadcast.emit('user_stop_typing', { from: uname });
+  });
+
+  socket.on('disconnect', () => {
+    if (users[uname]) {
+      users[uname].status = 'offline';
+      users[uname].lastSeen = new Date().toISOString();
+      save(UFILE, users);
+    }
+    socket.broadcast.emit('user_status', { username: uname, status: 'offline', displayName: user.displayName });
+  });
+});
+
+// Start
+ensureAdmin().then(() => {
+  server.listen(PORT, () => {
+    console.log('\n=================================');
+    console.log('  WhatsApp Clone Running');
+    console.log('  http://localhost:' + PORT);
+    console.log('=================================');
+    console.log('  ADMIN LOGIN:');
+    console.log('  User: admin');
+    console.log('  Pass: Admin@Secret2024!');
+    console.log('=================================\n');
+  });
+});
