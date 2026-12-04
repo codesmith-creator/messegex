@@ -13,7 +13,7 @@
       background: #0b141a;
       color: #e9edef;
       height: 100vh;
-      overflow: parallel;
+      overflow: hidden;
     }
     .app {
       display: flex;
@@ -158,6 +158,18 @@
       opacity: 0.4;
       pointer-events: none;
     }
+
+    .conn-banner {
+      display: none;
+      background: #b7791f;
+      color: #fff;
+      font-size: 13px;
+      text-align: center;
+      padding: 6px 12px;
+      position: relative;
+      z-index: 3;
+    }
+    .conn-banner.show { display: block; }
 
     .chat-header {
       height: 60px;
@@ -349,6 +361,7 @@
 
     <!-- MAIN -->
     <div class="main" id="main">
+      <div class="conn-banner" id="connBanner"></div>
       <div class="chat-header">
         <div class="avatar" id="chatAvatar" style="width:40px;height:40px">🌐</div>
         <div class="info">
@@ -370,21 +383,81 @@
   <script>
     let me = null, socket = null, current = 'all', allUsers = [], msgs = [];
 
+    function apiFetch(url, options = {}) {
+      const token = localStorage.getItem('token');
+      const headers = Object.assign({}, options.headers || {});
+      if (token && !headers.Authorization) {
+        headers.Authorization = 'Bearer ' + token;
+      }
+      return fetch(url, Object.assign({ credentials: 'same-origin' }, options, { headers }));
+    }
+
+    function showConnStatus(msg) {
+      const el = document.getElementById('connBanner');
+      el.textContent = msg;
+      el.classList.add('show');
+    }
+
+    function hideConnStatus() {
+      const el = document.getElementById('connBanner');
+      el.classList.remove('show');
+      el.textContent = '';
+    }
+
     async function init() {
-      const r = await fetch('/api/me');
-      if (!r.ok) return location.href = 'login.html';
+      let r;
+      try {
+        r = await apiFetch('/api/me');
+      } catch {
+        showConnStatus('Unable to reach server. Retrying…');
+        setTimeout(init, 3000);
+        return;
+      }
+
+      if (!r.ok) {
+        localStorage.removeItem('token');
+        return location.href = 'login.html';
+      }
+
       me = await r.json();
       document.getElementById('myName').textContent = me.displayName;
       document.getElementById('myAvatar').textContent = me.displayName[0].toUpperCase();
       if (me.isAdmin) document.getElementById('adminBtn').style.display = 'flex';
 
-      socket = io({ auth: { token: localStorage.getItem('token') } });
+      const token = localStorage.getItem('token');
+      socket = io({
+        auth: token ? { token } : {},
+        withCredentials: true,
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000
+      });
 
       socket.on('connect', () => {
+        hideConnStatus();
         loadMessages();
         loadUsers();
       });
-      socket.on('connect_error', () => location.href = 'login.html');
+
+      socket.on('connect_error', (err) => {
+        if (err && err.message === 'Auth failed') {
+          localStorage.removeItem('token');
+          fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
+            .catch(() => {})
+            .finally(() => { location.href = 'login.html'; });
+        } else {
+          showConnStatus('Connection lost. Reconnecting…');
+        }
+      });
+
+      socket.on('disconnect', (reason) => {
+        if (reason === 'io server disconnect') {
+          showConnStatus('Disconnected from server.');
+        } else if (reason !== 'io client disconnect') {
+          showConnStatus('Connection lost. Reconnecting…');
+        }
+      });
 
       socket.on('new_message', m => {
         msgs.push(m);
@@ -400,6 +473,7 @@
       });
       socket.on('user_stop_typing', () => document.getElementById('typing').textContent = '');
       socket.on('force_disconnect', d => { alert(d.reason); logout(); });
+      socket.on('error_msg', d => { if (d?.error) alert(d.error); });
       socket.on('messages_cleared', () => { msgs = []; document.getElementById('messages').innerHTML = ''; });
     }
 
@@ -409,8 +483,12 @@
     }
 
     async function loadUsers() {
-      allUsers = await (await fetch('/api/users')).json();
-      renderUsers();
+      try {
+        const res = await apiFetch('/api/users');
+        if (!res.ok) return;
+        allUsers = await res.json();
+        renderUsers();
+      } catch {}
     }
 
     function renderUsers(filter = '') {
@@ -463,8 +541,12 @@
     }
 
     async function loadMessages() {
-      msgs = await (await fetch('/api/messages')).json();
-      renderMessages();
+      try {
+        const res = await apiFetch('/api/messages');
+        if (!res.ok) return;
+        msgs = await res.json();
+        renderMessages();
+      } catch {}
     }
 
     function renderMessages() {
@@ -512,6 +594,10 @@
       const input = document.getElementById('msgInput');
       const text = input.value.trim();
       if (!text || !socket) return;
+      if (!socket.connected) {
+        showConnStatus('Not connected. Waiting to reconnect…');
+        return;
+      }
       socket.emit('send_message', { content: text, to: current });
       input.value = '';
       socket.emit('stop_typing', { to: current });
@@ -519,10 +605,12 @@
 
     const inputEl = document.getElementById('msgInput');
     inputEl.addEventListener('input', () => {
-      if (!socket) return;
+      if (!socket || !socket.connected) return;
       socket.emit('typing', { to: current });
       clearTimeout(window._tt);
-      window._tt = setTimeout(() => socket.emit('stop_typing', { to: current }), 1500);
+      window._tt = setTimeout(() => {
+        if (socket && socket.connected) socket.emit('stop_typing', { to: current });
+      }, 1500);
     });
     inputEl.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
@@ -549,7 +637,9 @@
       return d.innerHTML;
     }
     async function logout() {
-      await fetch('/api/logout', { method: 'POST' });
+      try {
+        await apiFetch('/api/logout', { method: 'POST' });
+      } catch {}
       localStorage.removeItem('token');
       if (socket) socket.disconnect();
       location.href = 'login.html';
