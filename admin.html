@@ -250,108 +250,155 @@
   </div>
 
   <script>
-    async function init() {
-      const r = await fetch('/api/me');
-      if (!r.ok) return location.href = 'login.html';
-      const u = await r.json();
-      if (!u.isAdmin) {
-        alert('Admin access only');
-        return location.href = 'index.html';
+    function apiFetch(url, options = {}) {
+      const token = localStorage.getItem('token');
+      const headers = Object.assign({}, options.headers || {});
+      if (token && !headers.Authorization) {
+        headers.Authorization = 'Bearer ' + token;
       }
-      loadSettings();
-      loadUsers();
-      loadStats();
+      return fetch(url, Object.assign({ credentials: 'same-origin' }, options, { headers }));
+    }
+
+    async function init() {
+      try {
+        const r = await apiFetch('/api/me');
+        if (!r.ok) {
+          localStorage.removeItem('token');
+          return location.href = 'login.html';
+        }
+        const u = await r.json();
+        if (!u.isAdmin) {
+          alert('Admin access only');
+          return location.href = 'index.html';
+        }
+        loadSettings();
+        loadUsers();
+        loadStats();
+      } catch {
+        alert('Connection error: unable to reach server');
+      }
     }
 
     async function loadSettings() {
-      const s = await (await fetch('/api/admin/settings')).json();
-      appName.value = s.appName || 'WhatsApp';
-      maxLen.value = s.maxMessageLength || 2000;
-      allowReg.checked = s.allowRegistration !== false;
-      maint.checked = !!s.maintenanceMode;
+      try {
+        const res = await apiFetch('/api/admin/settings');
+        if (!res.ok) return;
+        const s = await res.json();
+        appName.value = s.appName || 'WhatsApp';
+        maxLen.value = s.maxMessageLength || 2000;
+        allowReg.checked = s.allowRegistration !== false;
+        maint.checked = !!s.maintenanceMode;
+      } catch {}
     }
 
     async function saveSettings() {
-      const res = await fetch('/api/admin/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appName: appName.value.trim(),
-          maxMessageLength: parseInt(maxLen.value) || 2000,
-          allowRegistration: allowReg.checked,
-          maintenanceMode: maint.checked
-        })
-      });
-      alert(res.ok ? 'Settings saved!' : 'Failed to save');
+      try {
+        const res = await apiFetch('/api/admin/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            appName: appName.value.trim(),
+            maxMessageLength: parseInt(maxLen.value) || 2000,
+            allowRegistration: allowReg.checked,
+            maintenanceMode: maint.checked
+          })
+        });
+        alert(res.ok ? 'Settings saved!' : 'Failed to save');
+      } catch {
+        alert('Connection error: failed to save settings');
+      }
     }
 
     async function loadUsers() {
-      const users = await (await fetch('/api/admin/users')).json();
-      const tb = document.getElementById('userTable');
-      if (!users.length) {
-        tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:40px">No users</td></tr>';
-        return;
-      }
-      tb.innerHTML = users.map(u => {
-        let badge = u.banned ? '<span class="badge red">Banned</span>'
-                  : u.isAdmin ? '<span class="badge gold">Admin</span>'
-                  : u.status === 'online' ? '<span class="badge green">Online</span>'
-                  : '<span class="badge gray">Offline</span>';
+      try {
+        const res = await apiFetch('/api/admin/users');
+        if (!res.ok) return;
+        const users = await res.json();
+        const tb = document.getElementById('userTable');
+        if (!users.length) {
+          tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:40px">No users</td></tr>';
+          return;
+        }
+        tb.innerHTML = users.map(u => {
+          let badge = u.banned ? '<span class="badge red">Banned</span>'
+                    : u.isAdmin ? '<span class="badge gold">Admin</span>'
+                    : u.status === 'online' ? '<span class="badge green">Online</span>'
+                    : '<span class="badge gray">Offline</span>';
 
-        let actions = u.isAdmin
-          ? '<span style="color:#8696a0;font-size:12px">Protected</span>'
-          : `
-            <button class="btn ${u.banned ? 'btn-green' : 'btn-red'} btn-sm"
-              onclick="toggleBan('${u.username}', ${!u.banned})">${u.banned ? 'Unban' : 'Ban'}</button>
-            <button class="btn btn-red btn-sm" onclick="delUser('${u.username}')">Delete</button>
-          `;
+          let actions = u.isAdmin
+            ? '<span style="color:#8696a0;font-size:12px">Protected</span>'
+            : `
+              <button class="btn ${u.banned ? 'btn-green' : 'btn-red'} btn-sm"
+                onclick="toggleBan('${u.username}', ${!u.banned})">${u.banned ? 'Unban' : 'Ban'}</button>
+              <button class="btn btn-red btn-sm" onclick="delUser('${u.username}')">Delete</button>
+            `;
 
-        return `<tr>
-          <td>
-            <b>${esc(u.displayName)}</b><br>
-            <span style="color:#8696a0;font-size:12px">@${u.username}</span>
-          </td>
-          <td>${badge}</td>
-          <td style="color:#8696a0;font-size:12px">${new Date(u.createdAt).toLocaleDateString()}</td>
-          <td style="display:flex;gap:6px">${actions}</td>
-        </tr>`;
-      }).join('');
+          return `<tr>
+            <td>
+              <b>${esc(u.displayName)}</b><br>
+              <span style="color:#8696a0;font-size:12px">@${u.username}</span>
+            </td>
+            <td>${badge}</td>
+            <td style="color:#8696a0;font-size:12px">${new Date(u.createdAt).toLocaleDateString()}</td>
+            <td style="display:flex;gap:6px">${actions}</td>
+          </tr>`;
+        }).join('');
+      } catch {}
     }
 
     async function loadStats() {
-      const [users, messages] = await Promise.all([
-        fetch('/api/admin/users').then(r => r.json()),
-        fetch('/api/admin/messages').then(r => r.json())
-      ]);
-      statUsers.textContent = users.length;
-      statOnline.textContent = users.filter(u => u.status === 'online').length;
-      statMsgs.textContent = messages.length;
+      try {
+        const [uRes, mRes] = await Promise.all([
+          apiFetch('/api/admin/users'),
+          apiFetch('/api/admin/messages')
+        ]);
+        if (!uRes.ok || !mRes.ok) return;
+        const [users, messages] = await Promise.all([uRes.json(), mRes.json()]);
+        statUsers.textContent = users.length;
+        statOnline.textContent = users.filter(u => u.status === 'online').length;
+        statMsgs.textContent = messages.length;
+      } catch {}
     }
 
     async function toggleBan(username, ban) {
       if (!confirm((ban ? 'Ban' : 'Unban') + ' @' + username + '?')) return;
-      await fetch('/api/admin/ban', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, ban })
-      });
-      loadUsers();
-      loadStats();
+      try {
+        const res = await apiFetch('/api/admin/ban', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, ban })
+        });
+        if (!res.ok) alert('Action failed');
+        loadUsers();
+        loadStats();
+      } catch {
+        alert('Connection error');
+      }
     }
 
     async function delUser(username) {
       if (!confirm('Permanently delete @' + username + '?')) return;
-      await fetch('/api/admin/user/' + username, { method: 'DELETE' });
-      loadUsers();
-      loadStats();
+      try {
+        const res = await apiFetch('/api/admin/user/' + encodeURIComponent(username), { method: 'DELETE' });
+        if (!res.ok) alert('Delete failed');
+        loadUsers();
+        loadStats();
+      } catch {
+        alert('Connection error');
+      }
     }
 
     async function clearAllMessages() {
       if (!confirm('Delete ALL messages? This cannot be undone.')) return;
       if (!confirm('Final confirmation?')) return;
-      await fetch('/api/admin/messages', { method: 'DELETE' });
-      loadStats();
-      alert('All messages deleted');
+      try {
+        const res = await apiFetch('/api/admin/messages', { method: 'DELETE' });
+        if (!res.ok) return alert('Failed to delete messages');
+        loadStats();
+        alert('All messages deleted');
+      } catch {
+        alert('Connection error');
+      }
     }
 
     function esc(t) {
