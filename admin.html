@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Panel — WhatsApp</title>
-  <link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="config.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -250,13 +250,17 @@
   </div>
 
   <script>
-    function apiFetch(url, options = {}) {
+    const API_BASE = (window.CHATFLOW_API_URL || '').replace(/\/+$/, '');
+
+    function apiFetch(path, options = {}) {
       const token = localStorage.getItem('token');
       const headers = Object.assign({}, options.headers || {});
       if (token && !headers.Authorization) {
         headers.Authorization = 'Bearer ' + token;
       }
-      return fetch(url, Object.assign({ credentials: 'same-origin' }, options, { headers }));
+      return fetch(API_BASE + path, Object.assign({
+        credentials: API_BASE ? 'include' : 'same-origin'
+      }, options, { headers }));
     }
 
     async function init() {
