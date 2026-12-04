@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel — WhatsApp</title>
+  <script src="config.js"></script>
+  <script src="local-backend.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: #0b141a;
+      color: #e9edef;
+      min-height: 100vh;
+    }
+    .header {
+      background: #202c33;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      border-bottom: 1px solid #2a3942;
+    }
+    .header h1 {
+      font-size: 18px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .back {
+      background: #2a3942;
+      border: none;
+      color: #e9edef;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .back:hover { background: #3a4a54; }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 20px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .stat {
+      background: #111b21;
+      border: 1px solid #2a3942;
+      border-radius: 10px;
+      padding: 22px;
+      text-align: center;
+    }
+    .stat h2 {
+      font-size: 32px;
+      color: #00a884;
+      font-weight: 600;
+    }
+    .stat p {
+      font-size: 13px;
+      color: #8696a0;
+      margin-top: 4px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 800px) {
+      .grid, .stats { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: #111b21;
+      border: 1px solid #2a3942;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-h {
+      background: #202c33;
+      padding: 14px 18px;
+      font-weight: 500;
+      font-size: 15px;
+      border-bottom: 1px solid #2a3942;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card-b { padding: 20px; }
+    label {
+      display: block;
+      font-size: 13px;
+      color: #8696a0;
+      margin-bottom: 6px;
+    }
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 11px 14px;
+      background: #2a3942;
+      border: none;
+      border-radius: 8px;
+      color: #e9edef;
+      font-family: inherit;
+      font-size: 14px;
+      margin-bottom: 16px;
+      outline: none;
+    }
+    input:focus { box-shadow: 0 0 0 2px #00a884; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 0;
+      border-bottom: 1px solid #2a3942;
+    }
+    .row:last-child { border-bottom: none; }
+    .row b { font-weight: 500; font-size: 14px; }
+    .row small { color: #8696a0; font-size: 12px; }
+    .btn {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 500;
+      font-size: 14px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-green { background: #00a884; color: #fff; }
+    .btn-green:hover { background: #06cf9c; }
+    .btn-red {
+      background: rgba(234,67,53,0.15);
+      color: #f28b82;
+      border: 1px solid rgba(234,67,53,0.3);
+    }
+    .btn-red:hover { background: rgba(234,67,53,0.25); }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 12px 14px;
+      color: #8696a0;
+      font-weight: 500;
+      border-bottom: 1px solid #2a3942;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid #222d34;
+      vertical-align: top;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge.green { background: rgba(0,168,132,0.15); color: #00a884; }
+    .badge.gray { background: rgba(134,150,160,0.15); color: #8696a0; }
+    .badge.red { background: rgba(234,67,53,0.15); color: #f28b82; }
+    .badge.gold { background: rgba(251,188,4,0.15); color: #fbbc04; }
+    .full { grid-column: 1 / -1; }
+    .scroll-table { padding: 0; overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🛡️ Admin Panel</h1>
+    <button class="back" onclick="location.href='index.html'">← Back to Chat</button>
+  </div>
+
+  <div class="container">
+    <div class="stats">
+      <div class="stat"><h2 id="statUsers">—</h2><p>Total Users</p></div>
+      <div class="stat"><h2 id="statOnline">—</h2><p>Online Now</p></div>
+      <div class="stat"><h2 id="statMsgs">—</h2><p>Total Messages</p></div>
+    </div>
+
+    <div class="grid">
+      <!-- Settings -->
+      <div class="card">
+        <div class="card-h"><span>⚙️ Settings</span></div>
+        <div class="card-b">
+          <label>App Name</label>
+          <input type="text" id="appName">
+
+          <label>Max Message Length</label>
+          <input type="number" id="maxLen" min="100" max="5000">
+
+          <div class="row">
+            <div>
+              <b>Allow Registration</b><br>
+              <small>New users can sign up</small>
+            </div>
+            <input type="checkbox" id="allowReg">
+          </div>
+          <div class="row">
+            <div>
+              <b>Maintenance Mode</b><br>
+              <small>Only admin can send messages</small>
+            </div>
+            <input type="checkbox" id="maint">
+          </div>
+
+          <button class="btn btn-green" style="width:100%;margin-top:16px" onclick="saveSettings()">
+            Save Settings
+          </button>
+        </div>
+      </div>
+
+      <!-- Danger -->
+      <div class="card">
+        <div class="card-h"><span>⚠️ Danger Zone</span></div>
+        <div class="card-b">
+          <p style="color:#8696a0;font-size:13px;line-height:1.5;margin-bottom:20px">
+            These actions are permanent and cannot be undone. Use carefully.
+          </p>
+          <button class="btn btn-red" style="width:100%" onclick="clearAllMessages()">
+            🗑️ Delete All Messages
+          </button>
+        </div>
+      </div>
+
+      <!-- Users -->
+      <div class="card full">
+        <div class="card-h">
+          <span>👥 Users</span>
+          <button class="btn btn-green btn-sm" onclick="loadUsers()">Refresh</button>
+        </div>
+        <div class="card-b scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Status</th>
+                <th>Joined</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="userTable">
+              <tr><td colspan="4" style="text-align:center;padding:40px;color:#8696a0">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Messages (Rewrite / Delete) -->
+      <div class="card full">
+        <div class="card-h">
+          <span>💬 Messages (Rewrite / Delete)</span>
+          <button class="btn btn-green btn-sm" onclick="loadMessages()">Refresh</button>
+        </div>
+        <div class="card-b scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th>From → To</th>
+                <th>Content</th>
+                <th>Time</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="msgTable">
+              <tr><td colspan="4" style="text-align:center;padding:40px;color:#8696a0">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Deleted Messages Audit -->
+      <div class="card full">
+        <div class="card-h">
+          <span>🗑️ Deleted Messages Log</span>
+          <button class="btn btn-green btn-sm" onclick="loadDeletedMessages()">Refresh</button>
+        </div>
+        <div class="card-b scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Deleted By</th>
+                <th>Original Sender</th>
+                <th>Content</th>
+                <th>Deleted At</th>
+              </tr>
+            </thead>
+            <tbody id="deletedTable">
+              <tr><td colspan="4" style="text-align:center;padding:40px;color:#8696a0">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- User Activities -->
+      <div class="card full">
+        <div class="card-h">
+          <span>📋 User Activities</span>
+          <button class="btn btn-green btn-sm" onclick="loadActivities()">Refresh</button>
+        </div>
+        <div class="card-b scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Action</th>
+                <th>Details</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="activityTable">
+              <tr><td colspan="4" style="text-align:center;padding:40px;color:#8696a0">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function init() {
+      const u = await ChatFlowClient.me();
+      if (!u) return location.href = 'login.html';
+      if (!u.isAdmin) {
+        alert('Admin access only');
+        return location.href = 'index.html';
+      }
+      loadSettings();
+      loadUsers();
+      loadStats();
+      loadMessages();
+      loadDeletedMessages();
+      loadActivities();
+    }
+
+    async function loadSettings() {
+      try {
+        const s = await ChatFlowClient.adminGetSettings();
+        appName.value = s.appName || 'WhatsApp';
+        maxLen.value = s.maxMessageLength || 2000;
+        allowReg.checked = s.allowRegistration !== false;
+        maint.checked = !!s.maintenanceMode;
+      } catch {}
+    }
+
+    async function saveSettings() {
+      try {
+        await ChatFlowClient.adminSaveSettings({
+          appName: appName.value.trim(),
+          maxMessageLength: parseInt(maxLen.value, 10) || 2000,
+          allowRegistration: allowReg.checked,
+          maintenanceMode: maint.checked
+        });
+        alert('Settings saved!');
+        loadActivities();
+      } catch {
+        alert('Failed to save');
+      }
+    }
+
+    async function loadUsers() {
+      try {
+        const users = await ChatFlowClient.adminGetUsers();
+        const tb = document.getElementById('userTable');
+        if (!users.length) {
+          tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:40px">No users</td></tr>';
+          return;
+        }
+        tb.innerHTML = users.map(u => {
+          let badge = u.banned ? '<span class="badge red">Banned</span>'
+                    : u.isAdmin ? '<span class="badge gold">Admin</span>'
+                    : u.status === 'online' ? '<span class="badge green">Online</span>'
+                    : '<span class="badge gray">Offline</span>';
+
+          let actions = u.isAdmin
+            ? '<span style="color:#8696a0;font-size:12px">Protected</span>'
+            : `
+              <button class="btn ${u.banned ? 'btn-green' : 'btn-red'} btn-sm"
+                onclick="toggleBan('${u.username}', ${!u.banned})">${u.banned ? 'Unban' : 'Ban'}</button>
+              <button class="btn btn-red btn-sm" onclick="delUser('${u.username}')">Delete</button>
+            `;
+
+          return `<tr>
+            <td>
+              <b>${esc(u.displayName)}</b><br>
+              <span style="color:#8696a0;font-size:12px">@${u.username}</span>
+            </td>
+            <td>${badge}</td>
+            <td style="color:#8696a0;font-size:12px">${new Date(u.createdAt).toLocaleDateString()}</td>
+            <td style="display:flex;gap:6px">${actions}</td>
+          </tr>`;
+        }).join('');
+      } catch {}
+    }
+
+    async function loadMessages() {
+      try {
+        const messages = await ChatFlowClient.adminGetMessages();
+        const tb = document.getElementById('msgTable');
+        if (!messages.length) {
+          tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:30px;color:#8696a0">No messages</td></tr>';
+          return;
+        }
+        tb.innerHTML = messages.slice().reverse().map(m => `<tr>
+          <td><b>@${esc(m.from)}</b> → ${esc(m.to)}</td>
+          <td>${esc(m.content || '')}${m.editedByAdmin ? ' <span class="badge gold">Edited</span>' : ''}</td>
+          <td style="color:#8696a0;font-size:12px">${new Date(m.timestamp).toLocaleString()}</td>
+          <td style="display:flex;gap:6px">
+            <button class="btn btn-green btn-sm" onclick="rewriteMsg('${m.id}')">Rewrite</button>
+            <button class="btn btn-red btn-sm" onclick="deleteMsg('${m.id}')">Delete</button>
+          </td>
+        </tr>`).join('');
+      } catch {}
+    }
+
+    async function rewriteMsg(id) {
+      const messages = await ChatFlowClient.adminGetMessages();
+      const target = messages.find(m => m.id === id);
+      const nextText = prompt('Rewrite message:', target ? target.content : '');
+      if (nextText === null || !nextText.trim()) return;
+      try {
+        await ChatFlowClient.adminRewriteMessage(id, nextText.trim());
+        loadMessages();
+        loadActivities();
+      } catch (err) {
+        alert(err.message || 'Rewrite failed');
+      }
+    }
+
+    async function deleteMsg(id) {
+      if (!confirm('Delete this message?')) return;
+      try {
+        await ChatFlowClient.deleteMessage(id);
+        loadMessages();
+        loadDeletedMessages();
+        loadActivities();
+        loadStats();
+      } catch (err) {
+        alert(err.message || 'Delete failed');
+      }
+    }
+
+    async function loadDeletedMessages() {
+      try {
+        const list = await ChatFlowClient.adminGetDeletedMessages();
+        const tb = document.getElementById('deletedTable');
+        if (!list.length) {
+          tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:30px;color:#8696a0">No deleted messages yet</td></tr>';
+          return;
+        }
+        tb.innerHTML = list.map(d => `<tr>
+          <td><span class="badge red">@${esc(d.deletedBy)}</span></td>
+          <td>@${esc(d.originalFrom)} → ${esc(d.to)}</td>
+          <td>${esc(d.content || '')}</td>
+          <td style="color:#8696a0;font-size:12px">${new Date(d.deletedAt).toLocaleString()}</td>
+        </tr>`).join('');
+      } catch {}
+    }
+
+    async function loadActivities() {
+      try {
+        const list = await ChatFlowClient.adminGetActivities();
+        const tb = document.getElementById('activityTable');
+        if (!list.length) {
+          tb.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:30px;color:#8696a0">No activities recorded yet</td></tr>';
+          return;
+        }
+        tb.innerHTML = list.map(a => `<tr>
+          <td><b>@${esc(a.username)}</b></td>
+          <td><span class="badge green">${esc(a.action)}</span></td>
+          <td style="color:#aebac1">${esc(a.details || '')}</td>
+          <td style="color:#8696a0;font-size:12px">${new Date(a.timestamp).toLocaleString()}</td>
+        </tr>`).join('');
+      } catch {}
+    }
+
+    async function loadStats() {
+      try {
+        const [users, messages] = await Promise.all([
+          ChatFlowClient.adminGetUsers(),
+          ChatFlowClient.adminGetMessages()
+        ]);
+        statUsers.textContent = users.length;
+        statOnline.textContent = users.filter(u => u.status === 'online').length;
+        statMsgs.textContent = messages.length;
+      } catch {}
+    }
+
+    async function toggleBan(username, ban) {
+      if (!confirm((ban ? 'Ban' : 'Unban') + ' @' + username + '?')) return;
+      try {
+        await ChatFlowClient.adminBanUser(username, ban);
+        loadUsers();
+        loadStats();
+        loadActivities();
+      } catch {
+        alert('Action failed');
+      }
+    }
+
+    async function delUser(username) {
+      if (!confirm('Permanently delete @' + username + '?')) return;
+      try {
+        await ChatFlowClient.adminDeleteUser(username);
+        loadUsers();
+        loadStats();
+        loadActivities();
+      } catch {
+        alert('Delete failed');
+      }
+    }
+
+    async function clearAllMessages() {
+      if (!confirm('Delete ALL messages? This cannot be undone.')) return;
+      if (!confirm('Final confirmation?')) return;
+      try {
+        await ChatFlowClient.adminClearMessages();
+        loadStats();
+        loadMessages();
+        loadDeletedMessages();
+        loadActivities();
+        alert('All messages deleted');
+      } catch {
+        alert('Failed to delete messages');
+      }
+    }
+
+    function esc(t) {
+      const d = document.createElement('div');
+      d.textContent = t;
+      return d.innerHTML;
+    }
+
+    init();
+  </script>
+</body>
+</html>
