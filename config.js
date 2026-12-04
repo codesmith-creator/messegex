@@ -1,1 +1,1 @@
-window.CHATFLOW_API_URL = 'https://messegex.onrender.com';
+window.MESSEGEX_API_URL = 'https://messegex.onrender.com';
