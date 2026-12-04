@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -90,6 +91,29 @@ function parseCookies(cookieHeader) {
   });
   return cookies;
 }
+
+function cookieOptions(req) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  return {
+    httpOnly: true,
+    maxAge: 7 * 864e5,
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: isHttps
+  };
+}
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
@@ -181,7 +205,7 @@ app.post('/api/login', async (req, res, next) => {
       { username: user.username, isAdmin: user.isAdmin, displayName: user.displayName },
       JWT_SECRET, { expiresIn: '7d' }
     );
-    res.cookie('token', token, { httpOnly: true, maxAge: 7 * 864e5, sameSite: 'lax' });
+    res.cookie('token', token, cookieOptions(req));
     res.json({
       success: true,
       token,
@@ -193,7 +217,9 @@ app.post('/api/login', async (req, res, next) => {
 });
 
 app.post('/api/logout', (req, res) => {
-  res.clearCookie('token', { httpOnly: true, sameSite: 'lax' });
+  const opts = cookieOptions(req);
+  delete opts.maxAge;
+  res.clearCookie('token', opts);
   res.json({ success: true });
 });
 
