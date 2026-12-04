@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChatFlow — Liquid Crystal Login</title>
+  <script src="config.js"></script>
+  <script src="local-backend.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg-deep: #050814;
+      --glass-bg: rgba(255, 255, 255, 0.06);
+      --glass-strong: rgba(255, 255, 255, 0.11);
+      --glass-border: rgba(255, 255, 255, 0.18);
+      --text-main: #f4f7fb;
+      --text-muted: rgba(226, 236, 248, 0.68);
+      --accent-mint: #00e5b0;
+      --accent-cyan: #38bdf8;
+      --accent-violet: #a855f7;
+    }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Animated Liquid Crystal Backdrop */
+    .crystal-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(0, 229, 176, 0.22), transparent 42%),
+        radial-gradient(circle at 85% 25%, rgba(56, 189, 248, 0.24), transparent 45%),
+        radial-gradient(circle at 55% 88%, rgba(168, 85, 247, 0.22), transparent 48%),
+        linear-gradient(135deg, #040711 0%, #091224 50%, #070b18 100%);
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(55px);
+      opacity: 0.65;
+      animation: drift 16s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+    .orb-1 {
+      width: 380px;
+      height: 380px;
+      top: -80px;
+      left: -60px;
+      background: linear-gradient(135deg, #00e5b0, #0ea5e9);
+    }
+    .orb-2 {
+      width: 420px;
+      height: 420px;
+      bottom: -110px;
+      right: -80px;
+      background: linear-gradient(135deg, #6366f1, #ec4899);
+      animation-delay: -6s;
+      animation-duration: 20s;
+    }
+    .orb-3 {
+      width: 260px;
+      height: 260px;
+      top: 42%;
+      left: 48%;
+      background: linear-gradient(135deg, #22d3ee, #10b981);
+      animation-delay: -11s;
+      animation-duration: 18s;
+      opacity: 0.45;
+    }
+
+    @keyframes drift {
+      0%   { transform: translate3d(0, 0, 0) scale(1); }
+      50%  { transform: translate3d(38px, -28px, 0) scale(1.08); }
+      100% { transform: translate3d(-24px, 32px, 0) scale(0.95); }
+    }
+
+    .container {
+      width: 100%;
+      max-width: 920px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Liquid Crystal Card */
+    .crystal-card {
+      position: relative;
+      display: flex;
+      min-height: 520px;
+      border-radius: 26px;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.04) 52%,
+        rgba(255, 255, 255, 0.08) 100%
+      );
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .crystal-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        115deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        transparent 28%,
+        transparent 72%,
+        rgba(56, 189, 248, 0.12) 100%
+      );
+      pointer-events: none;
+    }
+
+    .left {
+      width: 45%;
+      padding: 48px 40px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01));
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+      position: relative;
+      z-index: 1;
+    }
+
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      align-self: flex-start;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(0, 229, 176, 0.14);
+      border: 1px solid rgba(0, 229, 176, 0.32);
+      color: #7efce0;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      margin-bottom: 20px;
+    }
+
+    .badge-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-mint);
+      box-shadow: 0 0 10px var(--accent-mint);
+    }
+
+    .left h1 {
+      font-size: 30px;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+      margin-bottom: 14px;
+      background: linear-gradient(120deg, #ffffff 10%, #a5f3fc 55%, #6ee7b7 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .left p {
+      color: var(--text-muted);
+      font-size: 14px;
+      line-height: 1.65;
+      margin-bottom: 28px;
+    }
+
+    .feature {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: rgba(244, 247, 251, 0.9);
+      font-size: 13.5px;
+      backdrop-filter: blur(8px);
+    }
+
+    .feature span {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent-mint), var(--accent-cyan));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #04121b;
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(0, 229, 176, 0.35);
+    }
+
+    .right {
+      width: 55%;
+      padding: 46px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      position: relative;
+      z-index: 1;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .logo-gem {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(0, 229, 176, 0.25), rgba(56, 189, 248, 0.25));
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 20px rgba(0, 229, 176, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+    .logo-gem svg { width: 24px; height: 24px; }
+
+    .logo h2 {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .logo small {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .tabs {
+      display: flex;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 24px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .tab {
+      flex: 1;
+      padding: 10px 12px;
+      text-align: center;
+      background: transparent;
+      border: none;
+      border-radius: 10px;
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.25s ease;
+    }
+
+    .tab.active {
+      color: #04121b;
+      background: linear-gradient(135deg, #6ee7b7, #38bdf8);
+      box-shadow: 0 6px 18px rgba(56, 189, 248, 0.28);
+    }
+
+    .form-group { margin-bottom: 16px; }
+
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 7px;
+      letter-spacing: 0.2px;
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      color: var(--text-main);
+      font-size: 14.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+
+    input::placeholder {
+      color: rgba(226, 236, 248, 0.38);
+    }
+
+    input:focus {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+
+    .eye-btn {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+    .eye-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+
+    .btn {
+      width: 100%;
+      padding: 13px;
+      background: linear-gradient(135deg, #00e5b0 0%, #38bdf8 55%, #818cf8 100%);
+      background-size: 180% 180%;
+      color: #04121b;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      margin-top: 8px;
+      box-shadow: 0 10px 26px rgba(0, 229, 176, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background-position 0.35s ease;
+    }
+
+    .btn:hover {
+      background-position: 100% 0;
+      transform: translateY(-1px);
+      box-shadow: 0 14px 30px rgba(56, 189, 248, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    .alert {
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: none;
+      backdrop-filter: blur(10px);
+    }
+    .alert.error {
+      background: rgba(244, 63, 94, 0.16);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+      display: block;
+    }
+    .alert.success {
+      background: rgba(0, 229, 176, 0.16);
+      border: 1px solid rgba(0, 229, 176, 0.35);
+      color: #6ee7b7;
+      display: block;
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .footer {
+      text-align: center;
+      margin-top: 20px;
+      color: rgba(226, 236, 248, 0.55);
+      font-size: 12.5px;
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 740px) {
+      .crystal-card { flex-direction: column; border-radius: 20px; }
+      .left, .right { width: 100%; }
+      .left {
+        padding: 32px 26px;
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      .right { padding: 32px 26px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="crystal-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="container">
+    <div class="crystal-card">
+      <div class="left">
+        <div class="badge-pill">
+          <span class="badge-dot"></span>
+          <span id="modeBadge">Connecting…</span>
+        </div>
+        <h1>ChatFlow Crystal</h1>
+        <p>Send and receive messages in real time with a luminous liquid-crystal interface across private and global rooms.</p>
+        <div class="feature"><span>✓</span> Real-time messaging</div>
+        <div class="feature"><span>✓</span> Private &amp; Global chats</div>
+        <div class="feature"><span>✓</span> Admin moderation tools</div>
+        <div class="feature"><span>✓</span> Works with or without a server</div>
+      </div>
+
+      <div class="right">
+        <div class="logo">
+          <div class="logo-gem">
+            <svg viewBox="0 0 24 24" fill="#00e5b0"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.225 8.225 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.188 8.188 0 0 1-1.26-4.38c.01-4.54 3.7-8.24 8.25-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.24.25-.87.86-.87 2.1 0 1.24.89 2.43 1.01 2.6.12.17 1.76 2.67 4.25 3.74 2.1.9 2.53.72 2.99.67.46-.05 1.48-.6 1.69-1.18.21-.58.21-1.07.15-1.18-.07-.1-.24-.16-.5-.27-.26-.12-1.53-.75-1.76-.83-.24-.09-.41-.12-.58.12-.17.24-.66.83-.81 1-.15.17-.3.19-.56.07-.26-.12-1.1-.4-2.1-1.29-.78-.69-1.3-1.54-1.45-1.8-.15-.26-.02-.4.11-.53.12-.11.26-.29.39-.44.13-.15.17-.25.26-.42.09-.17.04-.31-.02-.43-.06-.11-.58-1.4-.8-1.92-.21-.5-.42-.43-.58-.44z"/></svg>
+          </div>
+          <div>
+            <h2>Welcome back</h2>
+            <small>Sign in or create an account to continue</small>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <button class="tab active" data-tab="login">Log in</button>
+          <button class="tab" data-tab="register">Register</button>
+        </div>
+
+        <div id="alert" class="alert"></div>
+
+        <div id="login" class="panel active">
+          <div class="form-group">
+            <label for="l-user">Username</label>
+            <input id="l-user" placeholder="Enter your username" autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label for="l-pass">Password</label>
+            <div class="input-wrap">
+              <input id="l-pass" type="password" placeholder="Enter your password" autocomplete="current-password" style="padding-right:58px">
+              <button type="button" class="eye-btn" onclick="togglePass('l-pass', this)">Show</button>
+            </div>
+          </div>
+          <button class="btn" id="loginBtn" onclick="doLogin()">Log in</button>
+        </div>
+
+        <div id="register" class="panel">
+          <div class="form-group">
+            <label for="r-user">Username</label>
+            <input id="r-user" placeholder="Choose username (3+ chars)" autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label for="r-name">Display Name</label>
+            <input id="r-name" placeholder="Your name">
+          </div>
+          <div class="form-group">
+            <label for="r-pass">Password</label>
+            <div class="input-wrap">
+              <input id="r-pass" type="password" placeholder="Min 6 characters" autocomplete="new-password" style="padding-right:58px">
+              <button type="button" class="eye-btn" onclick="togglePass('r-pass', this)">Show</button>
+            </div>
+          </div>
+          <button class="btn" id="regBtn" onclick="doRegister()">Create account</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>© ChatFlow • Liquid Crystal Edition</span>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll('.tab').forEach(t => {
+      t.onclick = () => {
+        document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
+        t.classList.add('active');
+        document.getElementById(t.dataset.tab).classList.add('active');
+        document.getElementById('alert').style.display = 'none';
+      };
+    });
+
+    function togglePass(id, btn) {
+      const el = document.getElementById(id);
+      const isPass = el.type === 'password';
+      el.type = isPass ? 'text' : 'password';
+      btn.textContent = isPass ? 'Hide' : 'Show';
+    }
+
+    function show(msg, type = 'error') {
+      const a = document.getElementById('alert');
+      a.textContent = msg;
+      a.className = 'alert ' + type;
+      a.style.display = 'block';
+    }
+
+    async function doLogin() {
+      const btn = document.getElementById('loginBtn');
+      btn.disabled = true; btn.textContent = 'Logging in…';
+      try {
+        await ChatFlowClient.login(
+          document.getElementById('l-user').value.trim(),
+          document.getElementById('l-pass').value
+        );
+        location.href = 'index.html';
+      } catch (err) {
+        show(err.message || 'Connection error');
+        btn.disabled = false; btn.textContent = 'Log in';
+      }
+    }
+
+    async function doRegister() {
+      const btn = document.getElementById('regBtn');
+      btn.disabled = true; btn.textContent = 'Creating…';
+      try {
+        await ChatFlowClient.register(
+          document.getElementById('r-user').value.trim(),
+          document.getElementById('r-pass').value,
+          document.getElementById('r-name').value.trim()
+        );
+        show('Account created! Please log in.', 'success');
+        document.querySelector('[data-tab="login"]').click();
+        document.getElementById('l-user').value = document.getElementById('r-user').value.trim();
+        btn.disabled = false; btn.textContent = 'Create account';
+      } catch (err) {
+        show(err.message || 'Connection error');
+        btn.disabled = false; btn.textContent = 'Create account';
+      }
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        if (document.getElementById('login').classList.contains('active')) doLogin();
+        else doRegister();
+      }
+    });
+
+    (async function init() {
+      const mode = await ChatFlowClient.detectMode();
+      document.getElementById('modeBadge').textContent =
+        mode === 'server' ? 'Live Server Connected' : 'Browser Mode (No Server)';
+      const user = await ChatFlowClient.me();
+      if (user) location.href = 'index.html';
+    })();
+  </script>
+</body>
+</html>
