@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>messegex - Login</title>
+  <style>
+:root {
+  --bg-deep: #040914;
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.32);
+  --wa-teal: #00a884;
+  --wa-outgoing: linear-gradient(135deg, rgba(0, 168, 132, 0.48), rgba(14, 116, 144, 0.55));
+  --wa-incoming: rgba(255, 255, 255, 0.11);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(circle at 18% 12%, #0d2b3e 0%, #060d1c 48%, #020610 100%);
+  color: var(--text-main);
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(85px);
+  z-index: 0;
+  pointer-events: none;
+  animation: liquidFloat 15s ease-in-out infinite alternate;
+}
+
+body::before {
+  width: 340px;
+  height: 340px;
+  top: -70px;
+  left: -70px;
+  background: radial-gradient(circle, rgba(0, 168, 132, 0.34), transparent 70%);
+}
+
+body::after {
+  width: 380px;
+  height: 380px;
+  bottom: -80px;
+  right: -70px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28), transparent 70%);
+  animation-delay: -7s;
+}
+
+@keyframes liquidFloat {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(24px, 18px) scale(1.06); }
+  100% { transform: translate(-16px, 28px) scale(0.96); }
+}
+
+.crystal-shell {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), inset 0 1px 0 var(--glass-highlight);
+}
+
+.crystal-input {
+  background: rgba(10, 18, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 0.98rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.crystal-input:focus {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.22);
+}
+
+.crystal-btn {
+  background: linear-gradient(135deg, #00a884, #0284c7);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  font-weight: 600;
+  border-radius: 14px;
+  padding: 11px 18px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 168, 132, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transition: transform 0.15s, filter 0.15s;
+}
+
+.crystal-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.crystal-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.crystal-btn.danger {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.88), rgba(190, 18, 60, 0.88));
+}
+
+.crystal-btn.ghost {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: #94a3b8;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+}
+
+.status-pill.online {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+.status-pill.online .status-dot {
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.status-pill.offline {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: #fda4af;
+}
+.status-pill.offline .status-dot {
+  background: #f43f5e;
+  box-shadow: 0 0 8px #f43f5e;
+}
+
+a.crystal-link {
+  color: #5eead4;
+  text-decoration: none;
+  font-size: 0.86rem;
+  padding: 5px 9px;
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+a.crystal-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      border-radius: 28px;
+      padding: 28px 24px;
+    }
+    .head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #00a884, #0284c7);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 1.1rem;
+      box-shadow: 0 6px 16px rgba(0, 168, 132, 0.35);
+    }
+    h1 {
+      font-size: 1.35rem;
+      letter-spacing: 0.2px;
+    }
+    .sub {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      margin-bottom: 20px;
+      line-height: 1.4;
+    }
+    label {
+      display: block;
+      font-size: 0.83rem;
+      margin-bottom: 6px;
+      color: #e2e8f0;
+    }
+    input {
+      width: 100%;
+      margin-bottom: 14px;
+    }
+    button {
+      width: 100%;
+      margin-top: 4px;
+      padding: 13px;
+      font-size: 1rem;
+    }
+    .err-box {
+      margin-top: 12px;
+      font-size: 0.86rem;
+      color: #fda4af;
+      min-height: 20px;
+    }
+    .err-box.ok {
+      color: #6ee7b7;
+    }
+  </style>
+</head>
+<body>
+  <div class="login-card crystal-shell">
+    <div class="head-row">
+      <div class="logo">
+        <div class="logo-badge">M</div>
+        <h1>messegex</h1>
+      </div>
+      <span id="serverStatus" class="status-pill">
+        <span class="status-dot"></span>Checking...
+      </span>
+    </div>
+
+    <p class="sub">Sign in to open your real-time messages.</p>
+
+    <form id="loginForm">
+      <label for="username">Username</label>
+      <input id="username" class="crystal-input" type="text" placeholder="Enter username" autocomplete="username" required />
+
+      <label for="password">Password</label>
+      <input id="password" class="crystal-input" type="password" placeholder="Enter password" autocomplete="current-password" required />
+
+      <button id="loginBtn" class="crystal-btn" type="submit">Sign In</button>
+    </form>
+
+    <div id="feedback" class="err-box"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="api-client.js"></script>
+  <script>
+    const statusEl = document.getElementById("serverStatus");
+    const loginForm = document.getElementById("loginForm");
+    const loginBtn = document.getElementById("loginBtn");
+    const feedbackEl = document.getElementById("feedback");
+
+    // If already logged in, go straight to second page (chat.html)
+    if (window.MessegexAPI.getToken() && window.MessegexAPI.getUser()) {
+      window.location.replace("chat.html");
+    }
+
+    async function pollServerStatus() {
+      try {
+        await window.MessegexAPI.health();
+        statusEl.className = "status-pill online";
+        statusEl.innerHTML = '<span class="status-dot"></span>Online';
+      } catch {
+        statusEl.className = "status-pill offline";
+        statusEl.innerHTML = '<span class="status-dot"></span>Offline';
+      }
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      feedbackEl.textContent = "";
+      feedbackEl.className = "err-box";
+      loginBtn.disabled = true;
+
+      try {
+        const username = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value;
+        const res = await window.MessegexAPI.login(username, password);
+        window.MessegexAPI.setToken(res.token);
+        window.MessegexAPI.setUser(res.user);
+        feedbackEl.textContent = "Signed in. Opening chat...";
+        feedbackEl.className = "err-box ok";
+        window.location.href = "chat.html";
+      } catch (err) {
+        feedbackEl.textContent = err.message;
+      } finally {
+        loginBtn.disabled = false;
+      }
+    });
+
+    pollServerStatus();
+    setInterval(pollServerStatus, 5000);
+  </script>
+</body>
+</html>

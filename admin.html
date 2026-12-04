@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>messegex - Admin</title>
+  <style>
+:root {
+  --bg-deep: #040914;
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.32);
+  --wa-teal: #00a884;
+  --wa-outgoing: linear-gradient(135deg, rgba(0, 168, 132, 0.48), rgba(14, 116, 144, 0.55));
+  --wa-incoming: rgba(255, 255, 255, 0.11);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(circle at 18% 12%, #0d2b3e 0%, #060d1c 48%, #020610 100%);
+  color: var(--text-main);
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(85px);
+  z-index: 0;
+  pointer-events: none;
+  animation: liquidFloat 15s ease-in-out infinite alternate;
+}
+
+body::before {
+  width: 340px;
+  height: 340px;
+  top: -70px;
+  left: -70px;
+  background: radial-gradient(circle, rgba(0, 168, 132, 0.34), transparent 70%);
+}
+
+body::after {
+  width: 380px;
+  height: 380px;
+  bottom: -80px;
+  right: -70px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28), transparent 70%);
+  animation-delay: -7s;
+}
+
+@keyframes liquidFloat {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(24px, 18px) scale(1.06); }
+  100% { transform: translate(-16px, 28px) scale(0.96); }
+}
+
+.crystal-shell {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), inset 0 1px 0 var(--glass-highlight);
+}
+
+.crystal-input {
+  background: rgba(10, 18, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 0.98rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.crystal-input:focus {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.22);
+}
+
+.crystal-btn {
+  background: linear-gradient(135deg, #00a884, #0284c7);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  font-weight: 600;
+  border-radius: 14px;
+  padding: 11px 18px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 168, 132, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transition: transform 0.15s, filter 0.15s;
+}
+
+.crystal-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.crystal-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.crystal-btn.danger {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.88), rgba(190, 18, 60, 0.88));
+}
+
+.crystal-btn.ghost {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: #94a3b8;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+}
+
+.status-pill.online {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+.status-pill.online .status-dot {
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.status-pill.offline {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: #fda4af;
+}
+.status-pill.offline .status-dot {
+  background: #f43f5e;
+  box-shadow: 0 0 8px #f43f5e;
+}
+
+a.crystal-link {
+  color: #5eead4;
+  text-decoration: none;
+  font-size: 0.86rem;
+  padding: 5px 9px;
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+a.crystal-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 640px;
+      border-radius: 26px;
+      padding: 26px;
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .tile {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .tile span { display: block; font-size: 0.78rem; color: var(--text-muted); }
+    .tile strong { font-size: 1.35rem; }
+    .actions { display: flex; gap: 10px; margin-bottom: 16px; }
+    pre {
+      background: rgba(10, 18, 32, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      color: #e2e8f0;
+      max-height: 260px;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel crystal-shell">
+    <div class="top">
+      <h1>Admin Control</h1>
+      <div>
+        <span id="serverStatus" class="status-pill">
+          <span class="status-dot"></span>Checking...
+        </span>
+        <a class="crystal-link" href="chat.html">Messages</a>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="tile">
+        <span>Total Messages</span>
+        <strong id="msgCount">-</strong>
+      </div>
+      <div class="tile">
+        <span>Admin Account</span>
+        <strong>Aa</strong>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="refreshBtn" class="crystal-btn" type="button">Refresh</button>
+      <button id="clearBtn" class="crystal-btn danger" type="button">Clear All Messages</button>
+    </div>
+
+    <pre id="output">Loading admin overview...</pre>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="api-client.js"></script>
+  <script>
+    const user = window.MessegexAPI.getUser();
+    if (!window.MessegexAPI.getToken() || !user || user.role !== "admin") {
+      window.location.replace("index.html");
+    }
+
+    const msgCountEl = document.getElementById("msgCount");
+    const serverStatus = document.getElementById("serverStatus");
+    const outputEl = document.getElementById("output");
+
+    async function loadAdmin() {
+      try {
+        const data = await window.MessegexAPI.getAdminOverview();
+        serverStatus.className = "status-pill online";
+        serverStatus.innerHTML = '<span class="status-dot"></span>Online';
+        msgCountEl.textContent = data.totalMessages ?? 0;
+        outputEl.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        serverStatus.className = "status-pill offline";
+        serverStatus.innerHTML = '<span class="status-dot"></span>Offline';
+        outputEl.textContent = "Error: " + err.message;
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", loadAdmin);
+    document.getElementById("clearBtn").addEventListener("click", async () => {
+      try {
+        await window.MessegexAPI.clearMessages();
+        loadAdmin();
+      } catch (err) {
+        outputEl.textContent = "Clear failed: " + err.message;
+      }
+    });
+
+    loadAdmin();
+    setInterval(loadAdmin, 4000);
+  </script>
+</body>
+</html>
