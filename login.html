@@ -255,24 +255,37 @@
       a.style.display = 'block';
     }
 
+    async function parseJsonSafe(res) {
+      try {
+        return await res.json();
+      } catch {
+        return null;
+      }
+    }
+
     async function doLogin() {
       const btn = document.getElementById('loginBtn');
       btn.disabled = true; btn.textContent = 'Logging in...';
       try {
         const res = await fetch('/api/login', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: document.getElementById('l-user').value.trim(),
             password: document.getElementById('l-pass').value
           })
         });
-        const data = await res.json();
-        if (!res.ok) { show(data.error); btn.disabled = false; btn.textContent = 'Log in'; return; }
-        localStorage.setItem('token', data.token);
+        const data = await parseJsonSafe(res);
+        if (!res.ok) {
+          show(data?.error || `Server error (${res.status})`);
+          btn.disabled = false; btn.textContent = 'Log in';
+          return;
+        }
+        if (data?.token) localStorage.setItem('token', data.token);
         location.href = 'index.html';
       } catch {
-        show('Connection error');
+        show('Connection error: cannot reach server');
         btn.disabled = false; btn.textContent = 'Log in';
       }
     }
@@ -283,6 +296,7 @@
       try {
         const res = await fetch('/api/register', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: document.getElementById('r-user').value.trim(),
@@ -290,14 +304,18 @@
             displayName: document.getElementById('r-name').value.trim()
           })
         });
-        const data = await res.json();
-        if (!res.ok) { show(data.error); btn.disabled = false; btn.textContent = 'Create account'; return; }
+        const data = await parseJsonSafe(res);
+        if (!res.ok) {
+          show(data?.error || `Server error (${res.status})`);
+          btn.disabled = false; btn.textContent = 'Create account';
+          return;
+        }
         show('Account created! Please log in.', 'success');
         document.querySelector('[data-tab="login"]').click();
         document.getElementById('l-user').value = document.getElementById('r-user').value;
         btn.disabled = false; btn.textContent = 'Create account';
       } catch {
-        show('Connection error');
+        show('Connection error: cannot reach server');
         btn.disabled = false; btn.textContent = 'Create account';
       }
     }
@@ -309,7 +327,13 @@
       }
     });
 
-    fetch('/api/me').then(r => { if (r.ok) location.href = 'index.html'; });
+    (function checkSession() {
+      const token = localStorage.getItem('token');
+      const headers = token ? { Authorization: 'Bearer ' + token } : {};
+      fetch('/api/me', { credentials: 'same-origin', headers })
+        .then(r => { if (r.ok) location.href = 'index.html'; })
+        .catch(() => {});
+    })();
   </script>
 </body>
 </html>
