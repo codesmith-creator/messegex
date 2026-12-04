@@ -10,10 +10,15 @@ const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
+const io = new Server(server, {
+  cors: {
+    origin: true,
+    credentials: true
+  }
+});
 
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = 'whatsapp-secret-key-2024-change-me';
+const JWT_SECRET = process.env.JWT_SECRET || 'whatsapp-secret-key-2024-change-me';
 const ADMIN_USER = 'admin';
 const ADMIN_PASS = 'Admin@Secret2024!';
 
@@ -55,8 +60,31 @@ async function ensureAdmin() {
   }
 }
 
+function parseCookies(cookieHeader) {
+  const cookies = {};
+  if (!cookieHeader) return cookies;
+  cookieHeader.split(';').forEach(pair => {
+    const idx = pair.indexOf('=');
+    if (idx === -1) return;
+    const key = pair.slice(0, idx).trim();
+    const val = pair.slice(idx + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
+    }
+  });
+  return cookies;
+}
+
 app.use(express.json());
 app.use(cookieParser());
+app.use((req, res, next) => {
+  if (req.path.startsWith('/data') || req.path === '/server.js' || req.path === '/package.json') {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  next();
+});
 app.use(express.static(__dirname));
 
 function auth(req, res, next) {
@@ -73,7 +101,7 @@ function admin(req, res, next) {
 // ===== AUTH =====
 app.post('/api/register', async (req, res) => {
   if (!settings.allowRegistration) return res.status(403).json({ error: 'Registration disabled' });
-  const { username, password, displayName } = req.body;
+  const { username, password, displayName } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: 'Username & password required' });
   if (username.length < 3) return res.status(400).json({ error: 'Username too short' });
   if (password.length < 6) return res.status(400).json({ error: 'Password min 6 chars' });
@@ -96,11 +124,11 @@ app.post('/api/register', async (req, res) => {
 });
 
 app.post('/api/login', async (req, res) => {
-  const key = (req.body.username || '').toLowerCase().trim();
+  const key = (req.body?.username || '').toLowerCase().trim();
   const user = users[key];
   if (!user) return res.status(401).json({ error: 'Invalid username or password' });
   if (user.banned) return res.status(403).json({ error: 'Account banned' });
-  if (!(await bcrypt.compare(req.body.password || '', user.password))) {
+  if (!(await bcrypt.compare(req.body?.password || '', user.password))) {
     return res.status(401).json({ error: 'Invalid username or password' });
   }
   user.status = 'online';
@@ -159,12 +187,14 @@ app.get('/api/admin/users', auth, admin, (req, res) => {
 });
 
 app.post('/api/admin/ban', auth, admin, (req, res) => {
-  const { username, ban } = req.body;
+  const { username, ban } = req.body || {};
   if (username === ADMIN_USER) return res.status(400).json({ error: 'Cannot ban admin' });
   if (!users[username]) return res.status(404).json({ error: 'User not found' });
   users[username].banned = !!ban;
   save(UFILE, users);
-  io.to(username).emit('force_disconnect', { reason: ban ? 'You were banned by admin' : 'Unbanned' });
+  if (ban) {
+    io.to(username).emit('force_disconnect', { reason: 'You were banned by admin' });
+  }
   res.json({ success: true });
 });
 
@@ -172,6 +202,7 @@ app.delete('/api/admin/user/:u', auth, admin, (req, res) => {
   const u = req.params.u;
   if (u === ADMIN_USER) return res.status(400).json({ error: 'Cannot delete admin' });
   if (!users[u]) return res.status(404).json({ error: 'Not found' });
+  io.to(u).emit('force_disconnect', { reason: 'Your account was deleted by admin' });
   delete users[u];
   messages = messages.filter(m => m.from !== u && m.to !== u);
   save(UFILE, users);
@@ -198,9 +229,16 @@ app.delete('/api/admin/messages', auth, admin, (req, res) => {
 // ===== SOCKET =====
 io.use((socket, next) => {
   try {
-    socket.user = jwt.verify(socket.handshake.auth.token, JWT_SECRET);
+    const cookies = parseCookies(socket.handshake.headers?.cookie);
+    const authHeader = socket.handshake.headers?.authorization;
+    const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const token = socket.handshake.auth?.token || bearerToken || cookies.token;
+    if (!token) return next(new Error('Auth failed'));
+    socket.user = jwt.verify(token, JWT_SECRET);
     next();
-  } catch { next(new Error('Auth failed')); }
+  } catch {
+    next(new Error('Auth failed'));
+  }
 });
 
 io.on('connection', (socket) => {
@@ -221,14 +259,14 @@ io.on('connection', (socket) => {
     if (settings.maintenanceMode && !user.isAdmin) {
       return socket.emit('error_msg', { error: 'Maintenance mode active' });
     }
-    const content = (data.content || '').trim();
+    const content = (data?.content || '').trim();
     if (!content || content.length > settings.maxMessageLength) return;
 
     const msg = {
       id: uuidv4(),
       from: uname,
       fromDisplay: user.displayName,
-      to: data.to || 'all',
+      to: data?.to || 'all',
       content,
       timestamp: new Date().toISOString()
     };
@@ -246,26 +284,38 @@ io.on('connection', (socket) => {
 
   socket.on('typing', (d) => {
     const payload = { from: uname, displayName: user.displayName };
-    if (d.to && d.to !== 'all') socket.to(d.to).emit('user_typing', payload);
+    if (d?.to && d.to !== 'all') socket.to(d.to).emit('user_typing', payload);
     else socket.broadcast.emit('user_typing', payload);
   });
 
   socket.on('stop_typing', (d) => {
-    if (d.to && d.to !== 'all') socket.to(d.to).emit('user_stop_typing', { from: uname });
+    if (d?.to && d.to !== 'all') socket.to(d.to).emit('user_stop_typing', { from: uname });
     else socket.broadcast.emit('user_stop_typing', { from: uname });
   });
 
   socket.on('disconnect', () => {
-    if (users[uname]) {
-      users[uname].status = 'offline';
-      users[uname].lastSeen = new Date().toISOString();
-      save(UFILE, users);
+    const room = io.sockets.adapter.rooms.get(uname);
+    if (!room || room.size === 0) {
+      if (users[uname]) {
+        users[uname].status = 'offline';
+        users[uname].lastSeen = new Date().toISOString();
+        save(UFILE, users);
+      }
+      socket.broadcast.emit('user_status', {
+        username: uname,
+        status: 'offline',
+        displayName: users[uname]?.displayName || user.displayName
+      });
     }
-    socket.broadcast.emit('user_status', { username: uname, status: 'offline', displayName: user.displayName });
   });
 });
 
 // Start
+server.on('error', (err) => {
+  console.error('Server error:', err.message);
+  process.exit(1);
+});
+
 ensureAdmin().then(() => {
   server.listen(PORT, () => {
     console.log('\n=================================');
