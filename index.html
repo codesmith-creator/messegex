@@ -4,8 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WhatsApp</title>
-  <link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="/socket.io/socket.io.js"></script>
+  <script src="config.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -16,10 +15,13 @@
       overflow: hidden;
     }
     .app {
-      display: flex;
+      display: none;
       height: 100vh;
       max-width: 1600px;
       margin: 0 auto;
+    }
+    .app.ready {
+      display: flex;
     }
 
     /* ===== SIDEBAR ===== */
@@ -325,7 +327,7 @@
   </style>
 </head>
 <body>
-  <div class="app">
+  <div class="app" id="app">
     <!-- SIDEBAR -->
     <div class="sidebar" id="sidebar">
       <div class="side-header">
@@ -336,8 +338,12 @@
           </div>
         </div>
         <div class="actions">
-          <button class="icon-btn" id="adminBtn" style="display:none" title="Admin" onclick="location.href='admin.html'">⚙️</button>
-          <button class="icon-btn" title="Logout" onclick="logout()">⎋</button>
+          <button class="icon-btn" id="adminBtn" style="display:none" title="Admin" onclick="location.href='admin.html'">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          </button>
+          <button class="icon-btn" title="Logout" onclick="logout()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+          </button>
         </div>
       </div>
 
@@ -375,21 +381,37 @@
 
       <div class="input-bar">
         <input type="text" id="msgInput" placeholder="Type a message" maxlength="2000" autocomplete="off">
-        <button class="send-btn" onclick="sendMsg()">➤</button>
+        <button class="send-btn" title="Send" onclick="sendMsg()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+        </button>
       </div>
     </div>
   </div>
 
   <script>
+    const API_BASE = (window.CHATFLOW_API_URL || '').replace(/\/+$/, '');
     let me = null, socket = null, current = 'all', allUsers = [], msgs = [];
 
-    function apiFetch(url, options = {}) {
+    function apiFetch(path, options = {}) {
       const token = localStorage.getItem('token');
       const headers = Object.assign({}, options.headers || {});
       if (token && !headers.Authorization) {
         headers.Authorization = 'Bearer ' + token;
       }
-      return fetch(url, Object.assign({ credentials: 'same-origin' }, options, { headers }));
+      return fetch(API_BASE + path, Object.assign({
+        credentials: API_BASE ? 'include' : 'same-origin'
+      }, options, { headers }));
+    }
+
+    function loadSocketIo() {
+      if (window.io) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = API_BASE + '/socket.io/socket.io.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Failed to load Socket.IO client'));
+        document.head.appendChild(s);
+      });
     }
 
     function showConnStatus(msg) {
@@ -409,6 +431,7 @@
       try {
         r = await apiFetch('/api/me');
       } catch {
+        document.getElementById('app').classList.add('ready');
         showConnStatus('Unable to reach server. Retrying…');
         setTimeout(init, 3000);
         return;
@@ -423,9 +446,17 @@
       document.getElementById('myName').textContent = me.displayName;
       document.getElementById('myAvatar').textContent = me.displayName[0].toUpperCase();
       if (me.isAdmin) document.getElementById('adminBtn').style.display = 'flex';
+      document.getElementById('app').classList.add('ready');
+
+      try {
+        await loadSocketIo();
+      } catch {
+        showConnStatus('Real-time connection unavailable. Check backend URL in config.js.');
+        return;
+      }
 
       const token = localStorage.getItem('token');
-      socket = io({
+      socket = io(API_BASE || undefined, {
         auth: token ? { token } : {},
         withCredentials: true,
         reconnection: true,
@@ -443,7 +474,7 @@
       socket.on('connect_error', (err) => {
         if (err && err.message === 'Auth failed') {
           localStorage.removeItem('token');
-          fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
+          apiFetch('/api/logout', { method: 'POST' })
             .catch(() => {})
             .finally(() => { location.href = 'login.html'; });
         } else {
