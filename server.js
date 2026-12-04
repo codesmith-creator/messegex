@@ -23,17 +23,31 @@ const ADMIN_USER = 'admin';
 const ADMIN_PASS = 'Admin@Secret2024!';
 
 const DATA = path.join(__dirname, 'data');
-if (!fs.existsSync(DATA)) fs.mkdirSync(DATA);
+if (!fs.existsSync(DATA)) fs.mkdirSync(DATA, { recursive: true });
 
 const UFILE = path.join(DATA, 'users.json');
 const MFILE = path.join(DATA, 'messages.json');
 const SFILE = path.join(DATA, 'settings.json');
 
 function load(f, d) {
-  try { if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8')); } catch(e){}
+  try {
+    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  } catch (err) {
+    console.error('Failed to load', f, err.message);
+  }
   return d;
 }
-function save(f, d) { fs.writeFileSync(f, JSON.stringify(d, null, 2)); }
+
+function save(f, d) {
+  const tmp = f + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
+    fs.renameSync(tmp, f);
+  } catch (err) {
+    console.error('Failed to save', f, err.message);
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+  }
+}
 
 let users = load(UFILE, {});
 let messages = load(MFILE, []);
@@ -51,7 +65,7 @@ async function ensureAdmin() {
       password: await bcrypt.hash(ADMIN_PASS, 10),
       isAdmin: true,
       displayName: 'Admin',
-      status: 'online',
+      status: 'offline',
       createdAt: new Date().toISOString(),
       lastSeen: new Date().toISOString(),
       banned: false
@@ -62,7 +76,7 @@ async function ensureAdmin() {
 
 function parseCookies(cookieHeader) {
   const cookies = {};
-  if (!cookieHeader) return cookies;
+  if (!cookieHeader || typeof cookieHeader !== 'string') return cookies;
   cookieHeader.split(';').forEach(pair => {
     const idx = pair.indexOf('=');
     if (idx === -1) return;
@@ -77,7 +91,7 @@ function parseCookies(cookieHeader) {
   return cookies;
 }
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use((req, res, next) => {
   if (req.path.startsWith('/data') || req.path === '/server.js' || req.path === '/package.json') {
@@ -88,73 +102,103 @@ app.use((req, res, next) => {
 app.use(express.static(__dirname));
 
 function auth(req, res, next) {
-  const token = req.cookies.token || req.headers.authorization?.split(' ')[1];
+  const token = req.cookies?.token || req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
-  try { req.user = jwt.verify(token, JWT_SECRET); next(); }
-  catch { return res.status(401).json({ error: 'Invalid token' }); }
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const u = users[decoded.username];
+    if (!u || u.banned) return res.status(401).json({ error: 'Unauthorized' });
+    req.user = { username: u.username, isAdmin: !!u.isAdmin, displayName: u.displayName };
+    next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid token' });
+  }
 }
+
 function admin(req, res, next) {
   if (!req.user?.isAdmin) return res.status(403).json({ error: 'Admin only' });
   next();
 }
 
 // ===== AUTH =====
-app.post('/api/register', async (req, res) => {
-  if (!settings.allowRegistration) return res.status(403).json({ error: 'Registration disabled' });
-  const { username, password, displayName } = req.body || {};
-  if (!username || !password) return res.status(400).json({ error: 'Username & password required' });
-  if (username.length < 3) return res.status(400).json({ error: 'Username too short' });
-  if (password.length < 6) return res.status(400).json({ error: 'Password min 6 chars' });
-  const key = username.toLowerCase().trim();
-  if (users[key]) return res.status(400).json({ error: 'Username already taken' });
-  if (key === ADMIN_USER) return res.status(400).json({ error: 'Not allowed' });
+app.post('/api/register', async (req, res, next) => {
+  try {
+    if (!settings.allowRegistration) return res.status(403).json({ error: 'Registration disabled' });
+    const { username, password, displayName } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Username & password required' });
+    }
+    const key = username.toLowerCase().trim();
+    if (!key || !password) return res.status(400).json({ error: 'Username & password required' });
+    if (key.length < 3 || key.length > 32) return res.status(400).json({ error: 'Username must be 3-32 characters' });
+    if (!/^[a-z0-9_.-]+$/.test(key)) {
+      return res.status(400).json({ error: 'Username may only contain letters, numbers, _, ., -' });
+    }
+    if (password.length < 6) return res.status(400).json({ error: 'Password min 6 chars' });
+    if (users[key]) return res.status(400).json({ error: 'Username already taken' });
+    if (key === ADMIN_USER) return res.status(400).json({ error: 'Not allowed' });
 
-  users[key] = {
-    username: key,
-    password: await bcrypt.hash(password, 10),
-    isAdmin: false,
-    displayName: (displayName || username).trim(),
-    status: 'offline',
-    createdAt: new Date().toISOString(),
-    lastSeen: new Date().toISOString(),
-    banned: false
-  };
-  save(UFILE, users);
-  res.json({ success: true });
+    const cleanDisplay = typeof displayName === 'string' && displayName.trim()
+      ? displayName.trim().slice(0, 50)
+      : key;
+
+    users[key] = {
+      username: key,
+      password: await bcrypt.hash(password, 10),
+      isAdmin: false,
+      displayName: cleanDisplay,
+      status: 'offline',
+      createdAt: new Date().toISOString(),
+      lastSeen: new Date().toISOString(),
+      banned: false
+    };
+    save(UFILE, users);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
 });
 
-app.post('/api/login', async (req, res) => {
-  const key = (req.body?.username || '').toLowerCase().trim();
-  const user = users[key];
-  if (!user) return res.status(401).json({ error: 'Invalid username or password' });
-  if (user.banned) return res.status(403).json({ error: 'Account banned' });
-  if (!(await bcrypt.compare(req.body?.password || '', user.password))) {
-    return res.status(401).json({ error: 'Invalid username or password' });
-  }
-  user.status = 'online';
-  user.lastSeen = new Date().toISOString();
-  save(UFILE, users);
+app.post('/api/login', async (req, res, next) => {
+  try {
+    const rawUser = req.body?.username;
+    const rawPass = req.body?.password;
+    if (typeof rawUser !== 'string' || typeof rawPass !== 'string') {
+      return res.status(400).json({ error: 'Username & password required' });
+    }
+    const key = rawUser.toLowerCase().trim();
+    const user = users[key];
+    if (!user) return res.status(401).json({ error: 'Invalid username or password' });
+    if (user.banned) return res.status(403).json({ error: 'Account banned' });
+    if (!(await bcrypt.compare(rawPass, user.password))) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    user.status = 'online';
+    user.lastSeen = new Date().toISOString();
+    save(UFILE, users);
 
-  const token = jwt.sign(
-    { username: user.username, isAdmin: user.isAdmin, displayName: user.displayName },
-    JWT_SECRET, { expiresIn: '7d' }
-  );
-  res.cookie('token', token, { httpOnly: true, maxAge: 7*864e5, sameSite: 'lax' });
-  res.json({
-    success: true,
-    token,
-    user: { username: user.username, displayName: user.displayName, isAdmin: user.isAdmin }
-  });
+    const token = jwt.sign(
+      { username: user.username, isAdmin: user.isAdmin, displayName: user.displayName },
+      JWT_SECRET, { expiresIn: '7d' }
+    );
+    res.cookie('token', token, { httpOnly: true, maxAge: 7 * 864e5, sameSite: 'lax' });
+    res.json({
+      success: true,
+      token,
+      user: { username: user.username, displayName: user.displayName, isAdmin: user.isAdmin }
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.post('/api/logout', (req, res) => {
-  res.clearCookie('token');
+  res.clearCookie('token', { httpOnly: true, sameSite: 'lax' });
   res.json({ success: true });
 });
 
 app.get('/api/me', auth, (req, res) => {
   const u = users[req.user.username];
-  if (!u || u.banned) return res.status(401).json({ error: 'Unauthorized' });
   res.json({ username: u.username, displayName: u.displayName, isAdmin: u.isAdmin, status: u.status });
 });
 
@@ -188,21 +232,25 @@ app.get('/api/admin/users', auth, admin, (req, res) => {
 
 app.post('/api/admin/ban', auth, admin, (req, res) => {
   const { username, ban } = req.body || {};
-  if (username === ADMIN_USER) return res.status(400).json({ error: 'Cannot ban admin' });
-  if (!users[username]) return res.status(404).json({ error: 'User not found' });
-  users[username].banned = !!ban;
+  const key = typeof username === 'string' ? username.toLowerCase().trim() : '';
+  if (key === ADMIN_USER) return res.status(400).json({ error: 'Cannot ban admin' });
+  if (!users[key]) return res.status(404).json({ error: 'User not found' });
+  users[key].banned = !!ban;
+  if (ban) users[key].status = 'offline';
   save(UFILE, users);
   if (ban) {
-    io.to(username).emit('force_disconnect', { reason: 'You were banned by admin' });
+    io.to(key).emit('force_disconnect', { reason: 'You were banned by admin' });
+    io.in(key).disconnectSockets(true);
   }
   res.json({ success: true });
 });
 
 app.delete('/api/admin/user/:u', auth, admin, (req, res) => {
-  const u = req.params.u;
+  const u = (req.params.u || '').toLowerCase().trim();
   if (u === ADMIN_USER) return res.status(400).json({ error: 'Cannot delete admin' });
   if (!users[u]) return res.status(404).json({ error: 'Not found' });
   io.to(u).emit('force_disconnect', { reason: 'Your account was deleted by admin' });
+  io.in(u).disconnectSockets(true);
   delete users[u];
   messages = messages.filter(m => m.from !== u && m.to !== u);
   save(UFILE, users);
@@ -212,7 +260,22 @@ app.delete('/api/admin/user/:u', auth, admin, (req, res) => {
 
 app.get('/api/admin/settings', auth, admin, (req, res) => res.json(settings));
 app.post('/api/admin/settings', auth, admin, (req, res) => {
-  Object.assign(settings, req.body);
+  const body = req.body || {};
+  if (typeof body.appName === 'string' && body.appName.trim()) {
+    settings.appName = body.appName.trim().slice(0, 50);
+  }
+  if (body.maxMessageLength !== undefined) {
+    const parsed = parseInt(body.maxMessageLength, 10);
+    if (!Number.isNaN(parsed)) {
+      settings.maxMessageLength = Math.min(5000, Math.max(100, parsed));
+    }
+  }
+  if (typeof body.allowRegistration === 'boolean') {
+    settings.allowRegistration = body.allowRegistration;
+  }
+  if (typeof body.maintenanceMode === 'boolean') {
+    settings.maintenanceMode = body.maintenanceMode;
+  }
   save(SFILE, settings);
   io.emit('settings_updated', settings);
   res.json({ success: true });
@@ -226,6 +289,19 @@ app.delete('/api/admin/messages', auth, admin, (req, res) => {
   res.json({ success: true });
 });
 
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'API route not found' });
+});
+
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON payload' });
+  }
+  console.error('Unhandled server error:', err?.message || err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Internal server error' });
+});
+
 // ===== SOCKET =====
 io.use((socket, next) => {
   try {
@@ -234,7 +310,10 @@ io.use((socket, next) => {
     const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const token = socket.handshake.auth?.token || bearerToken || cookies.token;
     if (!token) return next(new Error('Auth failed'));
-    socket.user = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const u = users[decoded.username];
+    if (!u || u.banned) return next(new Error('Auth failed'));
+    socket.user = { username: u.username, isAdmin: !!u.isAdmin, displayName: u.displayName };
     next();
   } catch {
     next(new Error('Auth failed'));
@@ -256,17 +335,28 @@ io.on('connection', (socket) => {
   socket.broadcast.emit('user_status', { username: uname, status: 'online', displayName: user.displayName });
 
   socket.on('send_message', (data) => {
-    if (settings.maintenanceMode && !user.isAdmin) {
+    const currentUser = users[uname];
+    if (!currentUser || currentUser.banned) {
+      socket.emit('force_disconnect', { reason: 'Banned or invalid' });
+      return socket.disconnect(true);
+    }
+    if (settings.maintenanceMode && !currentUser.isAdmin) {
       return socket.emit('error_msg', { error: 'Maintenance mode active' });
     }
-    const content = (data?.content || '').trim();
+    if (!data || typeof data.content !== 'string') return;
+    const content = data.content.trim();
     if (!content || content.length > settings.maxMessageLength) return;
+
+    const to = typeof data.to === 'string' && data.to.trim() ? data.to.trim() : 'all';
+    if (to !== 'all' && (!users[to] || users[to].banned)) {
+      return socket.emit('error_msg', { error: 'Recipient not available' });
+    }
 
     const msg = {
       id: uuidv4(),
       from: uname,
-      fromDisplay: user.displayName,
-      to: data?.to || 'all',
+      fromDisplay: currentUser.displayName,
+      to,
       content,
       timestamp: new Date().toISOString()
     };
@@ -283,13 +373,17 @@ io.on('connection', (socket) => {
   });
 
   socket.on('typing', (d) => {
-    const payload = { from: uname, displayName: user.displayName };
-    if (d?.to && d.to !== 'all') socket.to(d.to).emit('user_typing', payload);
+    const currentUser = users[uname];
+    if (!currentUser || currentUser.banned) return;
+    const payload = { from: uname, displayName: currentUser.displayName };
+    const to = typeof d?.to === 'string' ? d.to : 'all';
+    if (to && to !== 'all') socket.to(to).emit('user_typing', payload);
     else socket.broadcast.emit('user_typing', payload);
   });
 
   socket.on('stop_typing', (d) => {
-    if (d?.to && d.to !== 'all') socket.to(d.to).emit('user_stop_typing', { from: uname });
+    const to = typeof d?.to === 'string' ? d.to : 'all';
+    if (to && to !== 'all') socket.to(to).emit('user_stop_typing', { from: uname });
     else socket.broadcast.emit('user_stop_typing', { from: uname });
   });
 
@@ -300,12 +394,12 @@ io.on('connection', (socket) => {
         users[uname].status = 'offline';
         users[uname].lastSeen = new Date().toISOString();
         save(UFILE, users);
+        socket.broadcast.emit('user_status', {
+          username: uname,
+          status: 'offline',
+          displayName: users[uname].displayName
+        });
       }
-      socket.broadcast.emit('user_status', {
-        username: uname,
-        status: 'offline',
-        displayName: users[uname]?.displayName || user.displayName
-      });
     }
   });
 });
@@ -315,6 +409,19 @@ server.on('error', (err) => {
   console.error('Server error:', err.message);
   process.exit(1);
 });
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+function shutdown() {
+  io.close(() => {
+    server.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 ensureAdmin().then(() => {
   server.listen(PORT, () => {
@@ -327,4 +434,7 @@ ensureAdmin().then(() => {
     console.log('  Pass: Admin@Secret2024!');
     console.log('=================================\n');
   });
+}).catch((err) => {
+  console.error('Failed to initialize server:', err);
+  process.exit(1);
 });
