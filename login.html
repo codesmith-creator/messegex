@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WhatsApp</title>
-  <link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="config.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -239,6 +239,8 @@
   </div>
 
   <script>
+    const API_BASE = (window.CHATFLOW_API_URL || '').replace(/\/+$/, '');
+
     document.querySelectorAll('.tab').forEach(t => {
       t.onclick = () => {
         document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
@@ -267,9 +269,9 @@
       const btn = document.getElementById('loginBtn');
       btn.disabled = true; btn.textContent = 'Logging in...';
       try {
-        const res = await fetch('/api/login', {
+        const res = await fetch(API_BASE + '/api/login', {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: API_BASE ? 'include' : 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: document.getElementById('l-user').value.trim(),
@@ -294,9 +296,9 @@
       const btn = document.getElementById('regBtn');
       btn.disabled = true; btn.textContent = 'Creating...';
       try {
-        const res = await fetch('/api/register', {
+        const res = await fetch(API_BASE + '/api/register', {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: API_BASE ? 'include' : 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: document.getElementById('r-user').value.trim(),
@@ -330,7 +332,10 @@
     (function checkSession() {
       const token = localStorage.getItem('token');
       const headers = token ? { Authorization: 'Bearer ' + token } : {};
-      fetch('/api/me', { credentials: 'same-origin', headers })
+      fetch(API_BASE + '/api/me', {
+        credentials: API_BASE ? 'include' : 'same-origin',
+        headers
+      })
         .then(r => { if (r.ok) location.href = 'index.html'; })
         .catch(() => {});
     })();
