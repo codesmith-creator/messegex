@@ -1,0 +1,467 @@
+(function () {
+  const API_BASE = (window.CHATFLOW_API_URL || '').replace(/\/+$/, '');
+  const LS_USERS = 'chatflow_local_users_v1';
+  const LS_MSGS = 'chatflow_local_msgs_v1';
+  const LS_SETTINGS = 'chatflow_local_settings_v1';
+  const LS_SESSION = 'chatflow_local_session_v1';
+  const CHANNEL_NAME = 'chatflow_realtime_v1';
+
+  let modePromise = null;
+  let bc = null;
+
+  function getChannel() {
+    if (!bc && typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(CHANNEL_NAME);
+    }
+    return bc;
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, val) {
+    localStorage.setItem(key, JSON.stringify(val));
+  }
+
+  function ensureLocalSeed() {
+    const users = loadJson(LS_USERS, {});
+    if (!users.admin) {
+      users.admin = {
+        username: 'admin',
+        password: 'Admin@Secret2024!',
+        isAdmin: true,
+        displayName: 'Admin',
+        status: 'offline',
+        createdAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+        banned: false
+      };
+      saveJson(LS_USERS, users);
+    }
+    if (!localStorage.getItem(LS_SETTINGS)) {
+      saveJson(LS_SETTINGS, {
+        appName: 'WhatsApp',
+        maxMessageLength: 2000,
+        allowRegistration: true,
+        maintenanceMode: false
+      });
+    }
+    if (!localStorage.getItem(LS_MSGS)) {
+      saveJson(LS_MSGS, []);
+    }
+  }
+
+  async function detectMode() {
+    if (modePromise) return modePromise;
+    modePromise = (async () => {
+      if (window.location.protocol === 'file:') {
+        ensureLocalSeed();
+        return 'local';
+      }
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
+        const res = await fetch(API_BASE + '/api/health', {
+          credentials: API_BASE ? 'include' : 'same-origin',
+          signal: controller ? controller.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const data = await res.json();
+          if (data && data.ok) return 'server';
+        }
+      } catch {}
+      ensureLocalSeed();
+      return 'local';
+    })();
+    return modePromise;
+  }
+
+  async function serverFetch(path, options = {}) {
+    const token = localStorage.getItem('token');
+    const headers = Object.assign({}, options.headers || {});
+    if (token && !headers.Authorization) {
+      headers.Authorization = 'Bearer ' + token;
+    }
+    return fetch(API_BASE + path, Object.assign({
+      credentials: API_BASE ? 'include' : 'same-origin'
+    }, options, { headers }));
+  }
+
+  async function parseJsonSafe(res) {
+    try { return await res.json(); } catch { return null; }
+  }
+
+  function getLocalSessionUser() {
+    ensureLocalSeed();
+    const uname = localStorage.getItem(LS_SESSION);
+    if (!uname) return null;
+    const users = loadJson(LS_USERS, {});
+    const u = users[uname];
+    if (!u || u.banned) return null;
+    return u;
+  }
+
+  function emitLocal(type, payload) {
+    const ch = getChannel();
+    if (ch) ch.postMessage({ type, payload });
+  }
+
+  function createLocalSocket(me) {
+    const handlers = {};
+    const ch = getChannel();
+
+    function trigger(ev, data) {
+      (handlers[ev] || []).forEach(fn => {
+        try { fn(data); } catch {}
+      });
+    }
+
+    if (ch) {
+      ch.onmessage = (e) => {
+        const { type, payload } = e.data || {};
+        if (!type) return;
+        if (type === 'new_message') {
+          if (payload.to === 'all' || payload.to === me.username || payload.from === me.username) {
+            trigger('new_message', payload);
+          }
+        } else if (type === 'user_typing') {
+          if (payload.from !== me.username && (payload.to === 'all' || payload.to === me.username)) {
+            trigger('user_typing', payload);
+          }
+        } else if (type === 'user_stop_typing') {
+          if (payload.from !== me.username) trigger('user_stop_typing', payload);
+        } else if (type === 'force_disconnect') {
+          if (payload.username === me.username) trigger('force_disconnect', { reason: payload.reason });
+        } else {
+          trigger(type, payload);
+        }
+      };
+    }
+
+    const sock = {
+      connected: true,
+      on(ev, fn) {
+        handlers[ev] = handlers[ev] || [];
+        handlers[ev].push(fn);
+        if (ev === 'connect') setTimeout(() => fn(), 0);
+      },
+      emit(ev, data) {
+        const users = loadJson(LS_USERS, {});
+        const currentUser = users[me.username];
+        if (!currentUser || currentUser.banned) {
+          trigger('force_disconnect', { reason: 'Banned or invalid' });
+          return;
+        }
+        const settings = loadJson(LS_SETTINGS, { maxMessageLength: 2000, maintenanceMode: false });
+        if (ev === 'send_message') {
+          if (settings.maintenanceMode && !currentUser.isAdmin) {
+            trigger('error_msg', { error: 'Maintenance mode active' });
+            return;
+          }
+          const content = (data?.content || '').trim();
+          if (!content || content.length > (settings.maxMessageLength || 2000)) return;
+          const msg = {
+            id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+            from: me.username,
+            fromDisplay: currentUser.displayName,
+            to: data?.to || 'all',
+            content,
+            timestamp: new Date().toISOString()
+          };
+          const msgs = loadJson(LS_MSGS, []);
+          msgs.push(msg);
+          saveJson(LS_MSGS, msgs.slice(-600));
+          trigger('new_message', msg);
+          emitLocal('new_message', msg);
+        } else if (ev === 'typing') {
+          emitLocal('user_typing', { from: me.username, displayName: currentUser.displayName, to: data?.to || 'all' });
+        } else if (ev === 'stop_typing') {
+          emitLocal('user_stop_typing', { from: me.username, to: data?.to || 'all' });
+        }
+      },
+      disconnect() {
+        sock.connected = false;
+        const users = loadJson(LS_USERS, {});
+        if (users[me.username]) {
+          users[me.username].status = 'offline';
+          users[me.username].lastSeen = new Date().toISOString();
+          saveJson(LS_USERS, users);
+          emitLocal('user_status', { username: me.username, status: 'offline', displayName: users[me.username].displayName });
+        }
+      }
+    };
+
+    const users = loadJson(LS_USERS, {});
+    if (users[me.username]) {
+      users[me.username].status = 'online';
+      users[me.username].lastSeen = new Date().toISOString();
+      saveJson(LS_USERS, users);
+      emitLocal('user_status', { username: me.username, status: 'online', displayName: users[me.username].displayName });
+    }
+
+    return sock;
+  }
+
+  function loadSocketIoScript() {
+    if (window.io) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = API_BASE + '/socket.io/socket.io.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Failed to load Socket.IO client'));
+      document.head.appendChild(s);
+    });
+  }
+
+  window.ChatFlowClient = {
+    detectMode,
+
+    async login(username, password) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || `Server error (${res.status})`);
+        if (data?.token) localStorage.setItem('token', data.token);
+        return data;
+      }
+
+      ensureLocalSeed();
+      const key = (username || '').toLowerCase().trim();
+      const users = loadJson(LS_USERS, {});
+      const u = users[key];
+      if (!u || u.password !== password) throw new Error('Invalid username or password');
+      if (u.banned) throw new Error('Account banned');
+      u.status = 'online';
+      u.lastSeen = new Date().toISOString();
+      saveJson(LS_USERS, users);
+      localStorage.setItem(LS_SESSION, key);
+      return { success: true, user: { username: u.username, displayName: u.displayName, isAdmin: u.isAdmin } };
+    },
+
+    async register(username, password, displayName) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, displayName })
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || `Server error (${res.status})`);
+        return data;
+      }
+
+      ensureLocalSeed();
+      const settings = loadJson(LS_SETTINGS, { allowRegistration: true });
+      if (settings.allowRegistration === false) throw new Error('Registration disabled');
+      const key = (username || '').toLowerCase().trim();
+      if (!key || !password) throw new Error('Username & password required');
+      if (key.length < 3 || key.length > 32) throw new Error('Username must be 3-32 characters');
+      if (!/^[a-z0-9_.-]+$/.test(key)) throw new Error('Username may only contain letters, numbers, _, ., -');
+      if (password.length < 6) throw new Error('Password min 6 chars');
+      const users = loadJson(LS_USERS, {});
+      if (users[key] || key === 'admin') throw new Error('Username already taken');
+
+      users[key] = {
+        username: key,
+        password,
+        isAdmin: false,
+        displayName: (displayName || key).trim().slice(0, 50),
+        status: 'offline',
+        createdAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+        banned: false
+      };
+      saveJson(LS_USERS, users);
+      return { success: true };
+    },
+
+    async logout() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        try { await serverFetch('/api/logout', { method: 'POST' }); } catch {}
+        localStorage.removeItem('token');
+        return;
+      }
+      const uname = localStorage.getItem(LS_SESSION);
+      const users = loadJson(LS_USERS, {});
+      if (uname && users[uname]) {
+        users[uname].status = 'offline';
+        users[uname].lastSeen = new Date().toISOString();
+        saveJson(LS_USERS, users);
+        emitLocal('user_status', { username: uname, status: 'offline', displayName: users[uname].displayName });
+      }
+      localStorage.removeItem(LS_SESSION);
+    },
+
+    async me() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/me');
+        if (!res.ok) {
+          localStorage.removeItem('token');
+          return null;
+        }
+        return await res.json();
+      }
+      const u = getLocalSessionUser();
+      if (!u) return null;
+      return { username: u.username, displayName: u.displayName, isAdmin: u.isAdmin, status: u.status };
+    },
+
+    async getUsers() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/users');
+        return res.ok ? await res.json() : [];
+      }
+      const me = getLocalSessionUser();
+      if (!me) return [];
+      const users = loadJson(LS_USERS, {});
+      return Object.values(users)
+        .filter(u => !u.banned && u.username !== me.username)
+        .map(u => ({
+          username: u.username,
+          displayName: u.displayName,
+          status: u.status,
+          isAdmin: u.isAdmin,
+          lastSeen: u.lastSeen
+        }));
+    },
+
+    async getMessages() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/messages');
+        return res.ok ? await res.json() : [];
+      }
+      const me = getLocalSessionUser();
+      if (!me) return [];
+      const msgs = loadJson(LS_MSGS, []);
+      return msgs.filter(m => m.to === 'all' || m.to === me.username || m.from === me.username).slice(-200);
+    },
+
+    async connectSocket(me) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        await loadSocketIoScript();
+        const token = localStorage.getItem('token');
+        return window.io(API_BASE || undefined, {
+          auth: token ? { token } : {},
+          withCredentials: true,
+          reconnection: true,
+          reconnectionAttempts: Infinity,
+          reconnectionDelay: 1000,
+          reconnectionDelayMax: 5000
+        });
+      }
+      return createLocalSocket(me);
+    },
+
+    async adminGetSettings() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/settings');
+        if (!res.ok) throw new Error('Failed to load settings');
+        return await res.json();
+      }
+      return loadJson(LS_SETTINGS, { appName: 'WhatsApp', maxMessageLength: 2000, allowRegistration: true, maintenanceMode: false });
+    },
+
+    async adminSaveSettings(payload) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to save');
+        return await res.json();
+      }
+      const s = loadJson(LS_SETTINGS, {});
+      Object.assign(s, payload);
+      saveJson(LS_SETTINGS, s);
+      emitLocal('settings_updated', s);
+      return { success: true };
+    },
+
+    async adminGetUsers() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/users');
+        return res.ok ? await res.json() : [];
+      }
+      ensureLocalSeed();
+      return Object.values(loadJson(LS_USERS, {}));
+    },
+
+    async adminGetMessages() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/messages');
+        return res.ok ? await res.json() : [];
+      }
+      return loadJson(LS_MSGS, []).slice(-300);
+    },
+
+    async adminBanUser(username, ban) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/ban', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, ban })
+        });
+        if (!res.ok) throw new Error('Action failed');
+        return;
+      }
+      const users = loadJson(LS_USERS, {});
+      if (users[username]) {
+        users[username].banned = !!ban;
+        if (ban) users[username].status = 'offline';
+        saveJson(LS_USERS, users);
+        if (ban) emitLocal('force_disconnect', { username, reason: 'You were banned by admin' });
+      }
+    },
+
+    async adminDeleteUser(username) {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/user/' + encodeURIComponent(username), { method: 'DELETE' });
+        if (!res.ok) throw new Error('Delete failed');
+        return;
+      }
+      const users = loadJson(LS_USERS, {});
+      delete users[username];
+      saveJson(LS_USERS, users);
+      const msgs = loadJson(LS_MSGS, []).filter(m => m.from !== username && m.to !== username);
+      saveJson(LS_MSGS, msgs);
+      emitLocal('force_disconnect', { username, reason: 'Your account was deleted by admin' });
+    },
+
+    async adminClearMessages() {
+      const mode = await detectMode();
+      if (mode === 'server') {
+        const res = await serverFetch('/api/admin/messages', { method: 'DELETE' });
+        if (!res.ok) throw new Error('Failed to clear messages');
+        return;
+      }
+      saveJson(LS_MSGS, []);
+      emitLocal('messages_cleared', {});
+    }
+  };
+})();
