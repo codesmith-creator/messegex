@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChatFlow</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root{--bg:#0b141a;--side:#111b21;--head:#202c33;--accent:#00a884;--text:#e9edef;--muted:#8696a0;--out:#005c4b;--in:#202c33;--border:#2a3942}
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:Inter,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+    .app{display:flex;height:100vh}
+    .sidebar{width:360px;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column}
+    .side-head{padding:14px 18px;background:var(--head);display:flex;align-items:center;justify-content:space-between}
+    .user{display:flex;align-items:center;gap:12px}
+    .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#008f72);display:flex;align-items:center;justify-content:center;font-weight:600;color:#fff}
+    .chat-list{flex:1;overflow-y:auto}
+    .chat-item{display:flex;align-items:center;gap:12px;padding:12px 18px;cursor:pointer}
+    .chat-item:hover,.chat-item.active{background:#2a3942}
+    .chat-item h4{font-size:15px;font-weight:500}
+    .chat-item p{font-size:13px;color:var(--muted)}
+    .dot{width:10px;height:10px;border-radius:50%;background:#667781}
+    .dot.on{background:var(--accent);box-shadow:0 0 6px var(--accent)}
+    .main{flex:1;display:flex;flex-direction:column}
+    .chat-head{padding:12px 20px;background:var(--head);display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border)}
+    .messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px}
+    .msg{max-width:65%;padding:8px 12px;border-radius:10px;font-size:14.5px;line-height:1.4}
+    .msg.out{align-self:flex-end;background:var(--out);border-top-right-radius:2px}
+    .msg.in{align-self:flex-start;background:var(--in);border-top-left-radius:2px}
+    .msg .from{font-size:12px;color:var(--accent);font-weight:600;margin-bottom:2px}
+    .msg .time{font-size:11px;opacity:.5;float:right;margin-left:10px;margin-top:3px}
+    .input-area{padding:10px 16px;background:var(--head);display:flex;gap:10px;align-items:center}
+    .input-area input{flex:1;padding:12px 18px;border-radius:24px;border:none;background:var(--side);color:var(--text);font-size:15px;font-family:inherit;outline:none}
+    .send{width:44px;height:44px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:18px;cursor:pointer}
+    .typing{height:22px;padding:0 20px;font-size:13px;color:var(--muted)}
+    .icon-btn{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:8px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="sidebar">
+      <div class="side-head">
+        <div class="user">
+          <div class="avatar" id="myAv">?</div>
+          <div><b id="myName">...</b><br><small id="myStatus" style="color:var(--muted)">Online</small></div>
+        </div>
+        <div>
+          <button class="icon-btn" id="setBtn" style="display:none" onclick="location.href='settings.html'">⚙️</button>
+          <button class="icon-btn" onclick="logout()">🚪</button>
+        </div>
+      </div>
+      <div class="chat-list" id="list">
+        <div class="chat-item active" data-id="all" onclick="selectChat('all')">
+          <div class="avatar" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)">🌐</div>
+          <div style="flex:1"><h4>Global Chat</h4><p>Everyone</p></div>
+          <div class="dot on"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="chat-head">
+        <div class="avatar" id="cAv" style="width:36px;height:36px;font-size:14px">🌐</div>
+        <div><b id="cTitle">Global Chat</b><br><small id="cSub" style="color:var(--muted)">Public</small></div>
+      </div>
+      <div class="messages" id="msgs"></div>
+      <div class="typing" id="typing"></div>
+      <div class="input-area">
+        <input id="inp" placeholder="Type a message..." maxlength="2000">
+        <button class="send" onclick="send()">➤</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let me = null, socket = null, chat = 'all', users = [], cache = [];
+
+    async function init() {
+      const r = await fetch('/api/me');
+      if (!r.ok) return location.href = 'login.html';
+      me = await r.json();
+      myName.textContent = me.displayName;
+      myAv.textContent = me.displayName[0].toUpperCase();
+      if (me.isAdmin) setBtn.style.display = 'inline';
+
+      socket = io({ auth: { token: localStorage.token } });
+      socket.on('connect', () => { loadMsgs(); loadUsers(); });
+      socket.on('new_message', m => { cache.push(m); if (show(m)) { addMsg(m); scroll(); } });
+      socket.on('user_status', d => updateStatus(d.username, d.status));
+      socket.on('user_typing', d => { if (chat==='all'||chat===d.from) typing.textContent = d.displayName+' is typing...'; });
+      socket.on('user_stop_typing', () => typing.textContent = '');
+      socket.on('force_disconnect', d => { alert(d.reason); logout(); });
+      socket.on('messages_cleared', () => { cache=[]; msgs.innerHTML=''; });
+    }
+
+    function show(m) {
+      if (chat==='all') return m.to==='all'||!m.to;
+      return (m.from===chat&&m.to===me.username)||(m.from===me.username&&m.to===chat);
+    }
+
+    async function loadUsers() {
+      users = await (await fetch('/api/users')).json();
+      list.querySelectorAll('[data-id]:not([data-id=all])').forEach(e=>e.remove());
+      users.forEach(u => {
+        const el = document.createElement('div');
+        el.className = 'chat-item'+(chat===u.username?' active':'');
+        el.dataset.id = u.username;
+        el.onclick = () => selectChat(u.username);
+        el.innerHTML = `<div class="avatar">${u.displayName[0].toUpperCase()}</div>
+          <div style="flex:1"><h4>\( {u.displayName} \){u.isAdmin?' 👑':''}</h4><p>${u.status==='online'?'Online':'Offline'}</p></div>
+          <div class="dot \( {u.status==='online'?'on':''}" id="d- \){u.username}"></div>`;
+        list.appendChild(el);
+      });
+    }
+
+    function selectChat(id) {
+      chat = id;
+      document.querySelectorAll('.chat-item').forEach(e => e.classList.toggle('active', e.dataset.id===id));
+      if (id==='all') {
+        cTitle.textContent='Global Chat'; cSub.textContent='Public room'; cAv.textContent='🌐';
+      } else {
+        const u = users.find(x=>x.username===id);
+        cTitle.textContent = u?.displayName||id;
+        cSub.textContent = u?.status==='online'?'Online':'Offline';
+        cAv.textContent = (u?.displayName||id)[0].toUpperCase();
+      }
+      render();
+    }
+
+    async function loadMsgs() {
+      cache = await (await fetch('/api/messages')).json();
+      render();
+    }
+
+    function render() {
+      msgs.innerHTML = '';
+      cache.filter(show).forEach(m => addMsg(m, false));
+      scroll();
+    }
+
+    function addMsg(m, anim=true) {
+      const out = m.from === me.username;
+      const div = document.createElement('div');
+      div.className = 'msg '+(out?'out':'in');
+      if (!anim) div.style.animation='none';
+      let h = '';
+      if (!out && (m.to==='all'||chat==='all')) h += `<div class="from">${m.fromDisplay||m.from}</div>`;
+      h += `\( {esc(m.content)}<span class="time"> \){new Date(m.timestamp).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span>`;
+      div.innerHTML = h;
+      msgs.appendChild(div);
+    }
+
+    function send() {
+      const t = inp.value.trim();
+      if (!t||!socket) return;
+      socket.emit('send_message', { content: t, to: chat });
+      inp.value = '';
+      socket.emit('stop_typing', { to: chat });
+    }
+
+    inp.oninput = () => {
+      socket?.emit('typing', { to: chat });
+      clearTimeout(window.tt);
+      window.tt = setTimeout(() => socket?.emit('stop_typing', { to: chat }), 1200);
+    };
+    inp.onkeydown = e => { if (e.key==='Enter') send(); };
+
+    function updateStatus(u, s) {
+      const d = document.getElementById('d-'+u);
+      if (d) d.classList.toggle('on', s==='online');
+    }
+
+    function scroll() { msgs.scrollTop = msgs.scrollHeight; }
+    function esc(t) { const d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
+    async function logout() {
+      await fetch('/api/logout',{method:'POST'});
+      localStorage.removeItem('token');
+      location.href='login.html';
+    }
+
+    init();
+  </script>
+</body>
+</html>

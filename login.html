@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChatFlow Login</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#0b141a;--card:#111b21;--accent:#00a884;--text:#e9edef;--muted:#8696a0;--input:#2a3942}
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:Inter,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center}
+    .card{background:var(--card);border-radius:16px;padding:40px 36px;width:100%;max-width:400px;border:1px solid #2a3942}
+    .logo{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:28px}
+    .logo-icon{width:48px;height:48px;background:linear-gradient(135deg,var(--accent),#008f72);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px}
+    h1{font-size:26px;font-weight:700;background:linear-gradient(135deg,#fff,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+    .tabs{display:flex;background:#202c33;border-radius:10px;padding:4px;margin-bottom:24px}
+    .tab{flex:1;padding:10px;border:none;background:transparent;color:var(--muted);font-weight:500;border-radius:8px;cursor:pointer;font-family:inherit}
+    .tab.active{background:var(--accent);color:#fff}
+    .form-group{margin-bottom:16px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input{width:100%;padding:13px 15px;background:var(--input);border:1px solid transparent;border-radius:10px;color:var(--text);font-size:15px;font-family:inherit;outline:none}
+    input:focus{border-color:var(--accent)}
+    .btn{width:100%;padding:14px;background:linear-gradient(135deg,var(--accent),#008f72);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;margin-top:8px;font-family:inherit}
+    .alert{padding:12px;border-radius:10px;font-size:13px;margin-bottom:16px;display:none}
+    .alert.error{background:rgba(234,67,53,.15);color:#f28b82;display:block}
+    .alert.success{background:rgba(0,168,132,.15);color:var(--accent);display:block}
+    .panel{display:none}.panel.active{display:block}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo"><div class="logo-icon">💬</div><h1>ChatFlow</h1></div>
+    <div class="tabs">
+      <button class="tab active" data-tab="login">Login</button>
+      <button class="tab" data-tab="register">Register</button>
+    </div>
+    <div id="alert" class="alert"></div>
+    <div id="login" class="panel active">
+      <div class="form-group"><label>Username</label><input id="l-user"></div>
+      <div class="form-group"><label>Password</label><input id="l-pass" type="password"></div>
+      <button class="btn" onclick="login()">Sign In</button>
+    </div>
+    <div id="register" class="panel">
+      <div class="form-group"><label>Username</label><input id="r-user"></div>
+      <div class="form-group"><label>Display Name</label><input id="r-name"></div>
+      <div class="form-group"><label>Password</label><input id="r-pass" type="password"></div>
+      <button class="btn" onclick="register()">Create Account</button>
+    </div>
+  </div>
+  <script>
+    document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+      document.querySelectorAll('.tab,.panel').forEach(e=>e.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById(t.dataset.tab).classList.add('active');
+    });
+    function show(m,t='error'){const a=document.getElementById('alert');a.textContent=m;a.className='alert '+t;a.style.display='block'}
+    async function login(){
+      const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:l-user.value,password:l-pass.value})});
+      const d=await r.json();
+      if(!r.ok)return show(d.error);
+      localStorage.token=d.token;location.href='index.html';
+    }
+    async function register(){
+      const r=await fetch('/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:r-user.value,password:r-pass.value,displayName:r-name.value})});
+      const d=await r.json();
+      if(!r.ok)return show(d.error);
+      show('Account created! Login now','success');
+      document.querySelector('[data-tab=login]').click();
+    }
+    fetch('/api/me').then(r=>r.ok&&(location.href='index.html'));
+  </script>
+</body>
+</html>

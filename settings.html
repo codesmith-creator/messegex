@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Settings — ChatFlow</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#0b141a;--card:#111b21;--head:#202c33;--accent:#00a884;--text:#e9edef;--muted:#8696a0;--border:#2a3942;--danger:#ea4335}
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:Inter,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+    .header{background:var(--head);padding:16px 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
+    .back{background:#2a3942;border:none;color:var(--text);padding:8px 16px;border-radius:8px;cursor:pointer;font-family:inherit}
+    .container{max-width:1000px;margin:0 auto;padding:24px 20px}
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px}
+    .stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;text-align:center}
+    .stat h3{font-size:28px;color:var(--accent)}
+    .stat p{font-size:13px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+    .card-h{padding:14px 18px;background:var(--head);font-weight:600;border-bottom:1px solid var(--border)}
+    .card-b{padding:18px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input,select{width:100%;padding:11px 14px;background:var(--head);border:1px solid transparent;border-radius:10px;color:var(--text);font-family:inherit;margin-bottom:14px}
+    .btn{padding:11px 18px;border-radius:10px;border:none;font-weight:600;cursor:pointer;font-family:inherit}
+    .btn-p{background:var(--accent);color:#fff}
+    .btn-d{background:rgba(234,67,53,.15);color:#f28b82;border:1px solid rgba(234,67,53,.3)}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th{text-align:left;padding:10px;color:var(--muted);border-bottom:1px solid var(--border);font-size:12px}
+    td{padding:12px 10px;border-bottom:1px solid var(--border)}
+    .badge{padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
+    .on{background:rgba(0,168,132,.15);color:var(--accent)}
+    .off{background:rgba(134,150,160,.15);color:var(--muted)}
+    .ban{background:rgba(234,67,53,.15);color:#f28b82}
+    .full{grid-column:1/-1}
+    .toggle{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div style="display:flex;align-items:center;gap:16px">
+      <button class="back" onclick="location.href='index.html'">← Back</button>
+      <h2>Admin Control Panel</h2>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="stats">
+      <div class="stat"><h3 id="sUsers">—</h3><p>Total Users</p></div>
+      <div class="stat"><h3 id="sOnline">—</h3><p>Online</p></div>
+      <div class="stat"><h3 id="sMsgs">—</h3><p>Messages</p></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-h">⚙️ Settings</div>
+        <div class="card-b">
+          <label>App Name</label>
+          <input id="appName">
+          <label>Max Message Length</label>
+          <input id="maxLen" type="number" value="2000">
+          <div class="toggle">
+            <div><b>Allow Registration</b><br><small style="color:var(--muted)">New users can join</small></div>
+            <input type="checkbox" id="allowReg">
+          </div>
+          <div class="toggle">
+            <div><b>Maintenance Mode</b><br><small style="color:var(--muted)">Only admin can chat</small></div>
+            <input type="checkbox" id="maint">
+          </div>
+          <button class="btn btn-p" style="margin-top:16px" onclick="save()">Save Settings</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">⚠️ Danger Zone</div>
+        <div class="card-b">
+          <p style="font-size:13px;color:var(--muted);margin-bottom:16px">Irreversible actions</p>
+          <button class="btn btn-d" style="width:100%" onclick="clearMsgs()">🗑️ Clear All Messages</button>
+        </div>
+      </div>
+
+      <div class="card full">
+        <div class="card-h">👥 Users</div>
+        <div class="card-b" style="padding:0;overflow:auto">
+          <table>
+            <thead><tr><th>User</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead>
+            <tbody id="tbody"><tr><td colspan="4" style="text-align:center;padding:30px">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function init() {
+      const r = await fetch('/api/me');
+      if (!r.ok || !(await r.json()).isAdmin) return location.href = 'index.html';
+      loadSettings(); loadUsers(); loadStats();
+    }
+
+    async function loadSettings() {
+      const s = await (await fetch('/api/admin/settings')).json();
+      appName.value = s.appName||'ChatFlow';
+      maxLen.value = s.maxMessageLength||2000;
+      allowReg.checked = s.allowRegistration!==false;
+      maint.checked = !!s.maintenanceMode;
+    }
+
+    async function save() {
+      await fetch('/api/admin/settings', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          appName: appName.value,
+          maxMessageLength: +maxLen.value,
+          allowRegistration: allowReg.checked,
+          maintenanceMode: maint.checked
+        })
+      });
+      alert('Saved!');
+    }
+
+    async function loadUsers() {
+      const users = await (await fetch('/api/admin/users')).json();
+      tbody.innerHTML = users.map(u => {
+        let st = u.banned ? '<span class="badge ban">Banned</span>' :
+                 u.isAdmin ? '<span class="badge on">Admin</span>' :
+                 u.status==='online' ? '<span class="badge on">Online</span>' :
+                 '<span class="badge off">Offline</span>';
+        let act = u.isAdmin ? 'Protected' : `
+          <button class="btn ${u.banned?'btn-p':'btn-d'}" style="padding:5px 10px;font-size:12px"
+            onclick="ban('\( {u.username}', \){!u.banned})">${u.banned?'Unban':'Ban'}</button>
+          <button class="btn btn-d" style="padding:5px 10px;font-size:12px" onclick="del('${u.username}')">Delete</button>`;
+        return `<tr>
+          <td><b>\( {u.displayName}</b><br><small style="color:var(--muted)">@ \){u.username}</small></td>
+          <td>${st}</td>
+          <td style="font-size:12px;color:var(--muted)">${new Date(u.createdAt).toLocaleDateString()}</td>
+          <td>${act}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function loadStats() {
+      const [u, m] = await Promise.all([
+        fetch('/api/admin/users').then(r=>r.json()),
+        fetch('/api/admin/messages').then(r=>r.json())
+      ]);
+      sUsers.textContent = u.length;
+      sOnline.textContent = u.filter(x=>x.status==='online').length;
+      sMsgs.textContent = m.length;
+    }
+
+    async function ban(u, b) {
+      if (!confirm((b?'Ban':'Unban')+' '+u+'?')) return;
+      await fetch('/api/admin/ban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,ban:b})});
+      loadUsers(); loadStats();
+    }
+
+    async function del(u) {
+      if (!confirm('Delete '+u+' forever?')) return;
+      await fetch('/api/admin/user/'+u,{method:'DELETE'});
+      loadUsers(); loadStats();
+    }
+
+    async function clearMsgs() {
+      if (!confirm('Delete ALL messages?')) return;
+      await fetch('/api/admin/messages',{method:'DELETE'});
+      loadStats();
+      alert('Cleared');
+    }
+
+    init();
+  </script>
+</body>
+</html>
